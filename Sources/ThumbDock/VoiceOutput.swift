@@ -5,11 +5,12 @@ import ThumbCore
 /// whether a third-party app is recording or how it processes the shortcut.
 @MainActor final class VoiceOutput {
     private let output: Output
+    var mayStart: () -> Bool = { true }
     private(set) var held: VoiceChord?
     private var sequence: Task<Void, Never>?
     init(_ output: Output) { self.output = output }
     private func press(_ chord: VoiceChord) {
-        guard chord.valid else { return }
+        guard chord.valid, mayStart() else { return }
         held = chord
         chord.strokes(down: true).forEach { output.sendVoice($0) }
     }

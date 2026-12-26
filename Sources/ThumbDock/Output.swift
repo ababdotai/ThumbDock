@@ -35,20 +35,38 @@ extension NSScreen {
     private lazy var halo = Overlay(haloView, passive: true)
     private var hideHalo: Timer?
     private var haloRequested = false
+    private let contextMenu: ContextMenuSession?
+    private(set) var selectingMenu = false
+    var verifying = false
+    var allowed: () -> Bool = { false }
     var isCovered: (CGPoint) -> Bool = { _ in false }
     var bypass: (CGPoint) -> Void = { _ in }
-    init(testTransport: ((CGEvent) -> Void)? = nil) {
+    init(testTransport: ((CGEvent) -> Void)? = nil, testMenu: ContextMenuSession? = nil) {
         self.testTransport = testTransport
+        contextMenu = testTransport == nil ? ContextMenuSession() : testMenu
         source?.localEventsSuppressionInterval = 0
+        contextMenu?.reopen = { [weak self] point in
+            guard let self, self.allowed(), !self.held else { return false }
+            return self.secondaryClick(at: point)
+        }
+        contextMenu?.didRestore = { [weak self] in
+            self?.perform(.move(dx: 0, dy: 0))
+        }
+    }
+    func endMenu() {
+        contextMenu?.reset()
+        selectingMenu = false
     }
     func begin(direct: Bool, reader: Bool) {
         self.direct = direct
-        haloRequested = UserDefaults.standard.bool(forKey: "showHalo")
+        haloRequested = !verifying && UserDefaults.standard.bool(forKey: "showHalo")
         desktop = NSScreen.desktop
         wheel = .init()
+        if reader { endMenu() }
+        selectingMenu = contextMenu?.resume() == true
         let actual = CGEvent(source: nil)?.location ?? .zero
         let covered = isCovered(desktop.flip(actual))
-        if direct && !covered { pointer = actual }
+        if direct && !covered && !selectingMenu { pointer = actual }
         if pointer == nil || !desktop.screens.contains(where: { $0.contains(pointer!) }) {
             let screen = NSScreen.touchTarget?.visibleFrame ?? .zero
             pointer = desktop.flip(CGPoint(x: screen.midX, y: screen.midY))
@@ -56,9 +74,16 @@ extension NSScreen {
         focus = reader ? frontCenter() : nil
         scrollHere = nil
     }
+    func positionForCheck(_ point: CGPoint) {
+        guard verifying, allowed() else { return }
+        begin(direct: true, reader: false)
+        pointer = desktop.clamp(point)
+        perform(.move(dx: 0, dy: 0))
+    }
     // Read only the focused window's frame, once per reader gesture.
     private func frontCenter() -> CGPoint? {
-        guard testTransport == nil, let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        guard testTransport == nil, let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != getpid(), AccessState.mayReadWindow(of: app) else { return nil }
         let process = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(process, 0.045)
         var item: CFTypeRef?
@@ -77,11 +102,16 @@ extension NSScreen {
         return desktop.clamp(CGPoint(x: p.x + s.width * 0.53, y: p.y + s.height * 0.52))
     }
 
-    private func send(_ event: CGEvent?) {
-        guard let event else { return }
+    @discardableResult
+    private func send(_ event: CGEvent?, releasing: Bool = false) -> Bool {
+        guard let event else { return false }
+        // Never start new input after revocation. For already held controls
+        // attempt only the matching release through the same system gate.
+        guard releasing || allowed() else { return false }
         event.setIntegerValueField(.eventSourceUserData, value: ContactRecognizer.tag)
         if let testTransport { testTransport(event) }
         else { event.post(tap: .cghidEventTap) }
+        return true
     }
     func sendVoice(_ stroke: VoiceStroke) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: stroke.code, keyDown: stroke.down) else { return }
@@ -105,15 +135,21 @@ extension NSScreen {
         }
         if VoiceModifier(rawValue: stroke.code) != nil { event.type = .flagsChanged }
         event.flags = flags
-        send(event)
+        send(event, releasing: !stroke.down)
     }
-    private func mouse(_ type: CGEventType, right: Bool = false, count: Int = 1) {
-        guard let pointer else { return }
+    @discardableResult
+    private func mouse(_ type: CGEventType, right: Bool = false, count: Int = 1, at location: CGPoint? = nil) -> Bool {
+        guard let pointer = location ?? pointer else { return false }
         let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: pointer,
                             mouseButton: right ? .right : .left)
         event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
         event?.flags = []
-        send(event)
+        return send(event, releasing: type == .leftMouseUp || type == .rightMouseUp)
+    }
+    private func secondaryClick(at point: CGPoint) -> Bool {
+        bypass(desktop.flip(point))
+        guard mouse(.rightMouseDown, right: true, at: point) else { return false }
+        return mouse(.rightMouseUp, right: true, at: point)
     }
     private func mark() {
         guard testTransport == nil, haloRequested, let pointer else { return }
@@ -131,6 +167,7 @@ extension NSScreen {
         }
     }
     func clear() {
+        endMenu()
         if held { perform(.dragEnd) }
         hideHalo?.invalidate()
         if testTransport == nil { halo.orderOut(nil) }
@@ -141,7 +178,7 @@ extension NSScreen {
         case .move(let dx, let dy):
             let next = desktop.clamp(.init(x: point.x + dx, y: point.y - dy))
             pointer = next
-            if direct || held {
+            if direct || held || selectingMenu {
                 let event = CGEvent(mouseEventSource: source, mouseType: held ? .leftMouseDragged : .mouseMoved,
                                     mouseCursorPosition: next, mouseButton: .left)
                 event?.setIntegerValueField(.mouseEventDeltaX, value: Int64((next.x - point.x).rounded()))
@@ -151,19 +188,26 @@ extension NSScreen {
             }
             mark()
         case .click(let count):
+            if selectingMenu {
+                // Resting a finger just outside the popup must not send a
+                // background click. Select only inside a confirmed menu.
+                guard contextMenu?.maySelect(at: point) == true else { return }
+                endMenu()
+            }
             bypass(desktop.flip(point))
-            mouse(.leftMouseDown, count: count)
+            guard mouse(.leftMouseDown, count: count) else { return }
             mouse(.leftMouseUp, count: count)
             mark()
         case .rightClick:
-            bypass(desktop.flip(point))
-            mouse(.rightMouseDown, right: true)
-            mouse(.rightMouseUp, right: true)
+            endMenu()
+            let before = contextMenu?.snapshot(point)
+            guard secondaryClick(at: point) else { return }
+            contextMenu?.arm(at: point, before: before)
             mark()
         case .dragStart:
-            guard !held else { return }
+            guard !held, !selectingMenu else { return }
             bypass(desktop.flip(point))
-            mouse(.leftMouseDown)
+            guard mouse(.leftMouseDown) else { return }
             held = true
             mark()
         case .dragEnd:
@@ -190,6 +234,7 @@ extension NSScreen {
         }
     }
     func shortcut(_ tool: Tool) {
+        endMenu()
         let key: CGKeyCode
         let flags: CGEventFlags
         switch tool {
@@ -209,15 +254,14 @@ extension NSScreen {
         case .nextTab: (key, flags) = (48, .maskControl)
         default: return
         }
-        func postKey(_ code: CGKeyCode, _ down: Bool, _ mod: CGEventFlags) {
+        @discardableResult func postKey(_ code: CGKeyCode, _ down: Bool, _ mod: CGEventFlags) -> Bool {
             let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             event?.flags = mod
-            send(event)
+            return send(event, releasing: !down)
         }
         // The application switcher commits when Command is released.
-        if tool == .lastApp { postKey(55, true, flags) }
-        postKey(key, true, flags)
-        postKey(key, false, flags)
+        if tool == .lastApp && !postKey(55, true, flags) { return }
+        if postKey(key, true, flags) { postKey(key, false, flags) }
         if tool == .lastApp { postKey(55, false, []) }
     }
 }

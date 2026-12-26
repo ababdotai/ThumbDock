@@ -10,7 +10,7 @@ enum Tool: Int, CaseIterable {
         switch self {
         case .collapse: return ("chevron.down", "收起")
         case .pad: return ("cursorarrow", "触控板")
-        case .reader: return ("book", "阅读")
+        case .reader: return ("book", "翻页")
         case .more: return ("square.grid.2x2", "工具")
         case .back: return ("chevron.left", "返回")
         case .forward: return ("chevron.right", "前进")
@@ -18,8 +18,8 @@ enum Tool: Int, CaseIterable {
         case .zoomIn: return ("plus.magnifyingglass", "放大")
         case .rightClick: return ("computermouse", "右键")
         case .click: return ("cursorarrow.click", "点按")
-        case .pageUp: return ("chevron.up", "上页")
-        case .pageDown: return ("chevron.down", "下页")
+        case .pageUp: return ("chevron.up", "上一页")
+        case .pageDown: return ("chevron.down", "下一页")
         case .top: return ("arrow.up.to.line", "顶部")
         case .bottom: return ("arrow.down.to.line", "底部")
         case .leftSpace: return ("arrow.left.to.line", "左侧桌面")
@@ -38,6 +38,8 @@ enum Tool: Int, CaseIterable {
 private final class PanelButton: NSButton {
     let tool: Tool
     private let tile: Bool
+    var paging = false { didSet { needsDisplay = true } }
+    var scale: CGFloat = 1
     private var hover: NSTrackingArea?
     private var inside = false { didSet { needsDisplay = true } }
     init(_ tool: Tool, tile: Bool) {
@@ -72,7 +74,34 @@ private final class PanelButton: NSButton {
     }
     override func mouseEntered(with event: NSEvent) { inside = true }
     override func mouseExited(with event: NSEvent) { inside = false }
+    private func drawPagingButton() {
+        let page = tool == .pageDown || tool == .pageUp
+        let center = bounds.center
+        let primary = tool == .pageDown
+        let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
+        let fg: NSColor = primary ? .alternateSelectedControlTextColor : .labelColor
+        if page {
+            Ink.box(rect, 15 * scale, primary ? .selectedContentBackgroundColor : .controlBackgroundColor,
+                    primary ? nil : UIOptions.border, width: UIOptions.highContrast ? 1.25 : 0.55)
+        }
+        if isHighlighted || inside {
+            Ink.box(rect, (page ? 15 : 11) * scale, fg.withAlphaComponent(isHighlighted ? 0.19 : 0.07))
+        }
+        if page {
+            Ink.symbol(tool.label.0, at: .init(x: center.x - 29 * scale, y: center.y),
+                       size: 15 * scale, color: fg, weight: .semibold)
+            Ink.text(tool.label.1, at: .init(x: center.x + 11 * scale, y: center.y),
+                     size: max(14, 15 * scale), color: fg, weight: .semibold)
+        } else {
+            let up: CGFloat = isFlipped ? -1 : 1
+            Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up * 10 * scale),
+                       size: 15 * scale, color: fg)
+            Ink.text(tool.label.1, at: .init(x: center.x, y: center.y - up * 11 * scale),
+                     size: max(12, 12 * scale), color: fg, weight: .medium)
+        }
+    }
     override func draw(_ dirtyRect: NSRect) {
+        if paging { drawPagingButton(); return }
         let selected = tool == .precision && state == .on
         if inside || isHighlighted || selected {
             let color: NSColor = selected ? .controlAccentColor : .labelColor
@@ -85,8 +114,8 @@ private final class PanelButton: NSButton {
         let center = bounds.center
         let tint: NSColor = selected ? .controlAccentColor : .labelColor
         let up: CGFloat = isFlipped ? -1 : 1
-        Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10), size: 18, color: tint)
-        Ink.text(title, at: .init(x: center.x, y: center.y - up*14), size: 12,
+        Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10*scale), size: 18*scale, color: tint)
+        Ink.text(title, at: .init(x: center.x, y: center.y - up*14*scale), size: max(12,12*scale),
                  weight: selected ? .medium : .regular)
     }
 }
@@ -95,14 +124,28 @@ private final class PanelButton: NSButton {
 /// commands and reserve our recognizer for the continuous input surface.
 final class Surface: NSView {
     static let compact = CGSize(width: 106, height: 56)
-    var compactSize: CGSize { voiceVisible ? Self.compact : CGSize(width: 56, height: 56) }
-    var launcherCenter: CGPoint {
-        CGPoint(x: side == .left ? 28 : compactSize.width-28, y: 28)
+    var scale: CGFloat = 1 { didSet { if oldValue != scale { configure() } } }
+    private var handleSize: CGFloat { max(52, (56 * scale).rounded()) }
+    var compactSize: CGSize {
+        .init(width: handleSize + (voiceVisible ? (50 * scale).rounded() : 0), height: handleSize)
     }
+    var expandedSize: CGSize {
+        .init(width: (Self.expanded.width * scale).rounded(), height: (Self.expanded.height * scale).rounded())
+    }
+    var launcherCenter: CGPoint {
+        CGPoint(x: side == .left ? handleSize/2 : compactSize.width-handleSize/2, y: handleSize/2)
+    }
+    private var topSize: CGFloat { max(44, (44 * scale).rounded()) }
+    private var topY: CGFloat { expandedSize.height - topSize - (6 * scale).rounded() }
+    private var edgeX: CGFloat { (7 * scale).rounded() }
+    private var gap: CGFloat { max(8, (8 * scale).rounded()) }
     var voiceHit: CGRect {
         guard voiceVisible else { return .null }
-        if mode == .collapse { return CGRect(x: side == .left ? 56 : 0, y: 0, width: 50, height: 56) }
-        return CGRect(x: side == .left ? 53 : 215, y: 222, width: 44, height: 44)
+        if mode == .collapse {
+            return CGRect(x: side == .left ? handleSize : 0, y: 0, width: compactSize.width-handleSize, height: handleSize)
+        }
+        let margin = edgeX + topSize + 2
+        return CGRect(x: side == .left ? margin : expandedSize.width-margin-topSize, y: topY, width: topSize, height: topSize)
     }
     static let expanded = CGSize(width: 312, height: 272)
     static let tabs: [Tool] = [.pad, .reader, .more]
@@ -150,38 +193,70 @@ final class Surface: NSView {
         if let oldValue { controls[oldValue]?.highlight(false) }
         if let pressed { controls[pressed]?.highlight(true) }
     } }
-    let pad = CGRect(x: 10, y: 52, width: 292, height: 166)
+    private var margin: CGFloat { (10 * scale).rounded() }
+    private var footerHeight: CGFloat { max(44, (46 * scale).rounded()) }
+    private var footerY: CGFloat { (4 * scale).rounded() }
+    private var pageWidth: CGFloat { (112 * scale).rounded() }
+    private var actionHeight: CGFloat { (54 * scale).rounded() }
+    private var actionY: CGFloat { topY - 2 - actionHeight }
+    var pad: CGRect {
+        let width = expandedSize.width - 2 * margin
+        if mode == .reader {
+            let x = margin + (side == .left ? pageWidth + gap : 0)
+            return .init(x: x, y: margin, width: width - pageWidth - gap, height: actionY - gap - margin)
+        }
+        let y = footerY + footerHeight + 2
+        return CGRect(x: margin, y: y, width: width, height: topY - 4 - y)
+    }
+    var inputArea: CGRect { mode == .reader ? pad : pad.insetBy(dx: -8, dy: -2) }
     var rail: CGRect {
-        CGRect(x: side == .left ? pad.minX : pad.maxX - 46, y: pad.minY, width: 46, height: pad.height)
+        let width = max(44, (46 * scale).rounded())
+        return CGRect(x: side == .left ? pad.minX : pad.maxX - width, y: pad.minY, width: width, height: pad.height)
     }
     private var tabFrame: CGRect {
-        let space: CGFloat = voiceVisible ? 46 : 0
-        return .init(x: side == .left ? 55+space : 13, y: 222, width: 244-space, height: 44)
+        let reserved = edgeX + topSize + 4 + (voiceVisible ? topSize+2 : 0)
+        let inner = (13 * scale).rounded()
+        return .init(x: side == .left ? reserved : inner, y: topY,
+                     width: expandedSize.width-reserved-inner, height: topSize)
     }
     var buttons: [(Tool, CGRect)] {
         guard mode != .collapse else { return [] }
-        var result: [(Tool, CGRect)] = [(.collapse, CGRect(x: side == .left ? 7 : 261, y: 222, width: 44, height: 44))]
+        let w = expandedSize.width
+        var result: [(Tool, CGRect)] = [(.collapse, CGRect(x: side == .left ? edgeX : w-edgeX-topSize,
+                                                            y: topY, width: topSize, height: topSize))]
         let tabWidth = tabFrame.width / 3
         for (index, tool) in Self.tabs.enumerated() {
-            result.append((tool, CGRect(x: tabFrame.minX + tabWidth * CGFloat(index), y: tabFrame.minY,
-                                        width: tabWidth, height: tabFrame.height)))
+            let start = (tabWidth * CGFloat(index)).rounded()
+            let end = (tabWidth * CGFloat(index+1)).rounded()
+            result.append((tool, CGRect(x: tabFrame.minX + start, y: tabFrame.minY,
+                                        width: end-start, height: tabFrame.height)))
         }
         if mode == .more {
             let quick: [Tool] = [.leftSpace, .mission, .rightSpace, .prevTab, .lastApp, .nextTab,
                                  .settings, .precision, .swap]
             for (index, tool) in quick.enumerated() {
-                result.append((tool, CGRect(x: 9 + (index % 3) * 98, y: 8 + (2 - index / 3) * 70, width: 98, height: 70)))
+                let x = CGFloat(index % 3), y = CGFloat(2 - index/3)
+                let width = (w - 2*gap)/3, height = (topY-2*gap)/3
+                let left = (x*width).rounded(), bottom = (y*height).rounded()
+                result.append((tool, CGRect(x: gap+left, y: gap+bottom,
+                    width: ((x+1)*width).rounded()-left, height: ((y+1)*height).rounded()-bottom)))
             }
+        } else if mode == .reader {
+            let actions: [Tool] = [.back, .forward, .top, .bottom]
+            let width = (w-2*margin-3*gap)/4
+            for (i, tool) in actions.enumerated() {
+                result.append((tool, .init(x: margin + CGFloat(i)*(width+gap), y: actionY, width: width, height: actionHeight)))
+            }
+            let x = side == .left ? margin : w-margin-pageWidth
+            let h = (pad.height-gap)/2
+            result.append((.pageUp, .init(x: x, y: pad.maxY-h, width: pageWidth, height: h)))
+            result.append((.pageDown, .init(x: x, y: margin, width: pageWidth, height: h)))
         } else {
-            let footer: [Tool] = mode == .reader
-                ? [.back, .forward, .top, .bottom, .pageUp, .pageDown]
-                : [.back, .forward, .zoomOut, .zoomIn, .rightClick, .click]
+            let footer: [Tool] = [.back, .forward, .zoomOut, .zoomIn, .rightClick, .click]
+            let width = floor((w-2*gap)/6)
             for (index, tool) in footer.enumerated() {
-                var slot = index
-                if side == .left {
-                    slot = index < 4 ? index + 2 : (mode == .pad ? 5 - index : index - 4)
-                }
-                result.append((tool, CGRect(x: 9 + slot * 49, y: 4, width: 49, height: 46)))
+                let slot = side == .right ? index : index < 4 ? index+2 : 5-index
+                result.append((tool, CGRect(x: w/2 + CGFloat(slot-3)*width, y: footerY, width: width, height: footerHeight)))
             }
         }
         return result
@@ -193,6 +268,8 @@ final class Surface: NSView {
         allowedTouchTypes = .direct
         addSubview(material)
         material.body.addSubview(handle)
+        handle.toolTip = "轻点打开触控板，向内横滑打开翻页，向上滑切换应用"
+        field.toolTip = "侧边竖条可滚动，轻点竖条可切换全板滚动"
         material.body.addSubview(microphone)
         micDivider.boxType = .separator
         material.body.addSubview(micDivider)
@@ -252,7 +329,8 @@ final class Surface: NSView {
         segments.isHidden = compact
         segments.selectedSegment = Self.tabs.firstIndex(of: mode) ?? 0
         field.isHidden = compact || mode == .more
-        material.radius = compact ? 22 : 24
+        segments.font = .systemFont(ofSize: max(12, 13*scale))
+        material.radius = (compact ? 22 : 24) * scale
         material.interactive = compact
         let visible = buttons.filter { !Self.tabs.contains($0.0) }
         let keep = Set(visible.map(\.0))
@@ -269,13 +347,28 @@ final class Surface: NSView {
                 controls[tool] = button
                 material.body.addSubview(button)
             }
+            button.scale = scale
+            button.paging = mode == .reader && tool != .collapse
+            if !button.paging && mode != .more {
+                button.font = .systemFont(ofSize: max(12, 13 * scale), weight: .medium)
+                if ![.click, .rightClick].contains(tool) {
+                    button.image = Ink.icon(tool.label.0, 15 * scale, description: tool.label.1)
+                }
+            }
             button.frame = frame
         }
         for (i, line) in separators.enumerated() {
-            line.isHidden = compact
-            line.frame = mode == .more
-                ? CGRect(x: 26, y: 77 + i*70, width: 260, height: 1)
-                : CGRect(x: 106 + i*98, y: 18, width: 1, height: 18)
+            line.isHidden = compact || (mode == .reader && i == 1)
+            let w = expandedSize.width
+            if mode == .reader {
+                line.frame = .init(x: w/2, y: actionY + 10*scale, width: 1, height: actionHeight-20*scale)
+            } else if mode == .more {
+                let y = gap + (topY-2*gap)/3 * CGFloat(i+1)
+                line.frame = .init(x: 26*scale, y: y.rounded(), width: w-52*scale, height: 1)
+            } else {
+                let x = w/2 + (i == 0 ? -1 : 1)*floor((w-2*gap)/6)
+                line.frame = .init(x: x, y: footerY+footerHeight*0.3, width: 1, height: footerHeight*0.4)
+            }
         }
         updatePrecision()
         updateField()
@@ -292,6 +385,8 @@ final class Surface: NSView {
         field.needsDisplay = true
     }
     private func updateField() {
+        field.toolTip = mode == .reader ? "上滑看下文，下滑回看。滑得越远越快，松手即停。轻点下一页，横滑返回或前进。" :
+            fullScroll ? "单指向任意方向滑动。轻点侧边“指针”恢复移动。" : "双指轻点或双指双击打开右键菜单。长按拖动。轻点侧边竖条切换全板滚动。"
         field.updateAccessibility()
         field.needsDisplay = true
     }
@@ -300,14 +395,15 @@ final class Surface: NSView {
         material.frame = mode == .collapse ? bounds.insetBy(dx: 6, dy: 6) : bounds
         material.layoutSubtreeIfNeeded()
         if mode == .collapse {
-            handle.frame = CGRect(x: launcherCenter.x-28, y: 0, width: 44, height: 44)
-            microphone.frame = CGRect(x: side == .left ? 50 : 0, y: 0, width: 44, height: 44)
-            micDivider.frame = CGRect(x: 46.5, y: 13, width: 1, height: 18)
+            let h = handleSize-12
+            handle.frame = CGRect(x: launcherCenter.x-h/2-6, y: 0, width: h, height: h)
+            microphone.frame = voiceVisible ? CGRect(x: voiceHit.midX-h/2-6, y: 0, width: h, height: h) : .zero
+            micDivider.frame = CGRect(x: material.bounds.midX-0.5, y: h*0.3, width: 1, height: h*0.4)
         } else if voiceVisible {
             microphone.frame = voiceHit
         }
         field.frame = pad
-        let h = min(44, max(28, segments.intrinsicContentSize.height))
+        let h = min(topSize, max(28, segments.intrinsicContentSize.height))
         segments.frame = CGRect(x: tabFrame.minX, y: round(tabFrame.midY - h/2), width: tabFrame.width, height: h)
     }
     override func updateTrackingAreas() {
@@ -354,7 +450,7 @@ private final class MicControl: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let p = bounds.center
         if active { Ink.circle(p, 19, .selectedContentBackgroundColor) }
-        Ink.symbol(active ? "mic.fill" : "mic", at: p, size: 18,
+        Ink.symbol(active ? "mic.fill" : "mic", at: p, size: 18 * bounds.height / 44,
                    color: active ? .alternateSelectedControlTextColor : .labelColor)
     }
 }
@@ -367,7 +463,7 @@ private final class Handle: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("打开触控板")
-        setAccessibilityHelp("向内横滑打开阅读，向上滑切换应用。")
+        setAccessibilityHelp("向内横滑打开翻页，向上滑切换应用。")
     }
     required init?(coder: NSCoder) { fatalError() }
     override func accessibilityPerformPress() -> Bool {
@@ -376,6 +472,6 @@ private final class Handle: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         if active { Ink.circle(bounds.center, 21.5, NSColor.labelColor.withAlphaComponent(0.09)) }
-        Ink.symbol("hand.tap", at: bounds.center, size: 19, color: .labelColor, weight: .medium)
+        Ink.symbol("hand.tap", at: bounds.center, size: 19 * bounds.height / 44, color: .labelColor, weight: .medium)
     }
 }

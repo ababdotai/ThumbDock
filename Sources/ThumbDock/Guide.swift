@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ThumbCore
 
 private final class PreferencesTabs: NSTabViewController {
     var selectionChanged: ((Int) -> Void)?
@@ -15,6 +16,7 @@ private final class PreferencesTabs: NSTabViewController {
 @MainActor final class Guide: NSObject, NSWindowDelegate {
     enum Page: Int { case general, gestures, voice, practice }
     let voices: VoiceProfiles
+    let access: AccessModel
     static let size = CGSize(width: 550, height: 450)
     let practice = Practice()
     private(set) var window: NSWindow?
@@ -23,9 +25,10 @@ private final class PreferencesTabs: NSTabViewController {
     private(set) var page: Page = .general
     let lesson = LessonSelection()
     var onChange: () -> Void = {}
-    var onPermission: () -> Void = {}
+    var onTransparency: (Double) -> Void = { _ in }
     var onPractice: (Bool) -> Void = { _ in }
-    init(voices: VoiceProfiles) {
+    init(voices: VoiceProfiles, access: AccessModel) {
+        self.access = access
         self.voices = voices
         super.init()
     }
@@ -40,7 +43,8 @@ private final class PreferencesTabs: NSTabViewController {
 
     private func makeWindow() {
         let general = SettingsPane(changed: { [weak self] in self?.onChange() },
-                                   authorize: { [weak self] in self?.onPermission() },
+                                   transparencyChanged: { [weak self] in self?.onTransparency($0) },
+                                   access: access,
                                    tryIt: { [weak self] in self?.practiceMode(.drag) })
         let gestures = GesturePane(model: lesson, voices: voices, tryIt: { [weak self] topic in
             guard let self else { return }
@@ -110,6 +114,8 @@ private final class PreferencesTabs: NSTabViewController {
     }
     func show(_ destination: Page = .general) {
         if window == nil { makeWindow() }
+        access.refresh()
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         if tabs?.selectedTabViewItemIndex != destination.rawValue {
             tabs?.selectedTabViewItemIndex = destination.rawValue
         }
@@ -140,48 +146,70 @@ private final class PreferencesTabs: NSTabViewController {
 }
 
 private struct SettingsPane: View {
+    @AppStorage("panelScaleV2") private var scale: Double = 1
+    @AppStorage("panelTransparency") private var transparency = 0.0
+    @AppStorage("doubleTapDrag") private var doubleTapDrag = true
+    @AppStorage("pointerAcceleration") private var acceleration: Double = DockLimits.defaultAcceleration
     @AppStorage("pointerSpeed") private var pointerSpeed: Double = 1
     @AppStorage("scrollSpeed") private var scrollSpeed: Double = 1
     @AppStorage("lift") private var lift: Double = 10
     @AppStorage("sides") private var sides: Int = 0
     @AppStorage("showHalo") private var showHalo = true
     let changed: () -> Void
-    let authorize: () -> Void
+    let transparencyChanged: (Double) -> Void
+    @ObservedObject var access: AccessModel
     let tryIt: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        permission(granted: CGPreflightPostEventAccess())
+                if !access.state.post {
+                    Section {
+                        LabeledContent("尚未允许控制其他应用") {
+                            Button("系统设置…") { access.openSettings() }
+                        }
                     }
                 }
-                Section("角落按钮") {
-                    Picker("显示位置", selection: $sides) {
+                Section {
+                    Picker("角落按钮", selection: $sides) {
                         Text("左下角").tag(1)
                         Text("两侧").tag(0)
                         Text("右下角").tag(2)
                     }
                     .pickerStyle(.segmented)
-                    adjustment("底部间距", $lift, 4...160, 1, "\(Int(lift)) pt")
+                    adjustment("操作区大小", $scale, DockLimits.scaleRange, 0.05, "\(Int((DockLimits.scale(scale)*100).rounded()))%")
+                        .help("同时调整两侧入口和展开后的面板，手指移动距离不受缩放影响。")
+                    adjustment("面板透明度", $transparency, DockLimits.transparencyRange, 0.05,
+                               "\(Int((DockLimits.transparency(transparency)*100).rounded()))%")
+                        .help("向右拖动可看清下方内容。透明区域仍接收触控。")
+                    adjustment("底部间距", $lift, 4...160, 1, "\(Int(DockLimits.lift(lift))) pt")
                 }
-                Section("指针与滚动") {
-                    adjustment("指针速度", $pointerSpeed, 0.4...1.8, 0.1, String(format: "%.1f×", pointerSpeed))
-                    adjustment("滚动速度", $scrollSpeed, 0.4...2, 0.1, String(format: "%.1f×", scrollSpeed))
+                Section {
+                    adjustment("指针速度", $pointerSpeed, 0.4...1.8, 0.1, String(format: "%.1f×", DockLimits.pointer(pointerSpeed)))
+                    adjustment("指针加速", $acceleration, 0...1, 0.05,
+                               acceleration == 0 ? "关闭" : "\(Int((DockLimits.acceleration(acceleration)*100).rounded()))%")
+                        .help("快滑时额外移动的距离。调低更稳，拖到最左侧可关闭加速。")
+                    adjustment("滚动速度", $scrollSpeed, 0.4...2, 0.1, String(format: "%.1f×", DockLimits.scroll(scrollSpeed)))
+                    Toggle("双击按住拖移", isOn: $doubleTapDrag).toggleStyle(.switch)
+                        .help("第二次按住片刻再移动。关闭后仍可长按拖移。")
                     Toggle("移动时显示指针圆环", isOn: $showHalo).toggleStyle(.switch)
                 }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             HStack {
-                Button("恢复默认设置") {
+                Button("恢复本页默认值") {
                     sides = 0
                     lift = 10
                     scrollSpeed = 1
                     pointerSpeed = 1
+                    scale = 1
+                    transparency = 0
+                    doubleTapDrag = true
+                    acceleration = DockLimits.defaultAcceleration
                     showHalo = true
-                }.disabled(sides == 0 && lift == 10 && pointerSpeed == 1 && scrollSpeed == 1 && showHalo)
+                }.disabled(sides == 0 && lift == 10 && pointerSpeed == 1 && scrollSpeed == 1 && showHalo &&
+                           scale == 1 && transparency == 0 && acceleration == DockLimits.defaultAcceleration && doubleTapDrag)
                 Spacer()
                 Button("练习手势", action: tryIt).help("无需授权即可练习")
             }
@@ -191,35 +219,21 @@ private struct SettingsPane: View {
         }
         .frame(width: Guide.size.width, height: Guide.size.height)
         .onChange(of: sides) { changed() }
+        .onChange(of: scale) { changed() }
+        .onChange(of: transparency) { transparencyChanged(transparency) }
+        .onChange(of: doubleTapDrag) { changed() }
         .onChange(of: lift) { changed() }
         .onChange(of: showHalo) { changed() }
-    }
-
-    private func permission(granted: Bool) -> some View {
-        HStack(spacing: 11) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "hand.raised")
-                .font(.system(size: 21))
-                .foregroundStyle(granted ? Color.green : Color.secondary)
-                .frame(width: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(granted ? "已允许控制其他应用" : "辅助功能权限").fontWeight(.medium)
-                Text(granted ? "轻点屏幕下角的手指图标打开触控板。" : "允许移动指针、滚动和发送语音快捷键。")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 6)
-            if !granted {
-                Button("打开系统设置…", action: authorize)
-                    .controlSize(.large).buttonStyle(.borderedProminent)
-            }
-        }
-        .padding(.vertical, 3)
     }
 
     private func adjustment(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>,
                             _ step: Double, _ displayed: String) -> some View {
         // Round in the binding instead of adding 157 tick marks to a short slider.
-        let snapped = Binding<Double>(get: { value.wrappedValue }, set: { newValue in
+        let snapped = Binding<Double>(get: {
+            let v = value.wrappedValue
+            return v.isFinite ? min(range.upperBound, max(range.lowerBound, v)) :
+                (step == 1 ? 10 : range == DockLimits.transparencyRange ? 0 : range.lowerBound == 0 ? DockLimits.defaultAcceleration : 1)
+        }, set: { newValue in
             let v = (newValue / step).rounded() * step
             value.wrappedValue = min(range.upperBound, max(range.lowerBound, v))
         })

@@ -46,8 +46,11 @@ enum Ink {
     static func symbol(_ name: String, at p: CGPoint, size: CGFloat = 16, color: NSColor = .labelColor,
                        weight: NSFont.Weight = .medium) {
         guard let image = icon(name, size, weight: weight, color: color) else { return }
-        image.draw(at: .init(x: round(p.x - image.size.width/2), y: round(p.y - image.size.height/2)),
-                   from: .zero, operation: .sourceOver, fraction: 1)
+        // NSButton coordinates are flipped. Preserve the direction of page
+        // chevrons and the top/bottom symbols in both kinds of AppKit views.
+        let origin = CGPoint(x: round(p.x - image.size.width/2), y: round(p.y - image.size.height/2))
+        image.draw(in: .init(origin: origin, size: image.size), from: .zero,
+                   operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
     static func shadowed(_ opacity: CGFloat = 0.16, blur: CGFloat = 3, draw: () -> Void) {
         NSGraphicsContext.saveGraphicsState()

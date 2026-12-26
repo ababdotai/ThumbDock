@@ -5,6 +5,10 @@ import ThumbCore
 @MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let docks = Side.allCases.map { CornerDock(side: $0) }
     let guide: Guide
+    let access: AccessModel
+    private var lastPanelMode: Tool = .pad
+    private var lastScroll = false
+    private var lastFront: pid_t?
     let voices: VoiceProfiles
     let voiceOutput: VoiceOutput
     private var currentPress: VoiceProfile?
@@ -20,29 +24,37 @@ import ThumbCore
     private let testing: Bool
     private var configured = false
     private let defaults = UserDefaults.standard
-    private var showSides: Int { defaults.integer(forKey: "sides") }
+    private var showSides: Int { testing ? 0 : DockLimits.sides(defaults.integer(forKey: "sides")) }
     var preferred: CornerDock {
         let side: Side = showSides == 0 ? lastSide : (showSides == 1 ? .left : .right)
         return docks.first { $0.side == side }!
     }
 
-    init(testTransport: ((CGEvent) -> Void)? = nil) {
+    init(testTransport: ((CGEvent) -> Void)? = nil, testAccess: (() -> AccessState)? = nil) {
         output = Output(testTransport: testTransport)
         voiceOutput = VoiceOutput(output)
         testing = testTransport != nil
         voices = VoiceProfiles(defaults: testing ? nil : .standard)
-        guide = Guide(voices: voices)
+        access = AccessModel(probe: testing ? (testAccess ?? { AccessState(post: true) }) : nil)
+        guide = Guide(voices: voices, access: access)
         super.init()
-        defaults.register(defaults: ["sides": 0, "pointerSpeed": 1.0, "scrollSpeed": 1.0, "lift": 10.0, "showHalo": true])
+        defaults.register(defaults: ["sides": 0, "pointerSpeed": 1.0, "scrollSpeed": 1.0, "lift": 10.0,
+                                    "showHalo": true, "panelScaleV2": 1.0, "doubleTapDrag": true,
+                                    "panelTransparency": 0.0, "pointerAcceleration": DockLimits.defaultAcceleration])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         configure()
-        if !testing && (!CGPreflightPostEventAccess() || CommandLine.arguments.contains("--settings")) { guide.show() }
+        guard !testing else { return }
+        if CommandLine.arguments.contains("--settings") {
+            guide.show()
+        }
     }
     func configure() {
         guard !configured else { return }
         configured = true
+        access.onChange = { [weak self] in self?.cancelAll() }
         if !testing {
+            access.start()
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             self.item = item
             let img = NSImage(named: "MenuIcon") ?? NSImage(systemSymbolName: "cursorarrow.square", accessibilityDescription: "ThumbDock")
@@ -74,8 +86,19 @@ import ThumbCore
             }
         }
         for dock in docks {
+            dock.doubleTapDrag = { [weak self] in
+                guard let self, !self.testing else { return true }
+                return self.defaults.bool(forKey: "doubleTapDrag")
+            }
+            dock.preferences = { [weak self] in
+                guard let self, !self.testing else { return (DockLimits.layoutScale(1), DockLimits.defaultAcceleration) }
+                return (DockLimits.layoutScale(self.defaults.double(forKey: "panelScaleV2")),
+                        DockLimits.acceleration(self.defaults.double(forKey: "pointerAcceleration")))
+            }
             dock.onBegin = { [weak self, weak dock] in
-                if let dock { self?.lastSide = dock.side }
+                if let dock {
+                    self?.lastSide = dock.side
+                }
                 self?.docks.filter { $0 !== dock }.forEach { $0.cancel() }
                 self?.voiceOutput.cancel()
             }
@@ -83,9 +106,10 @@ import ThumbCore
             dock.onCommand = { [weak self, weak dock] tool, direct in
                 if let dock { self?.command(tool, from: dock, direct: direct) }
             }
-            dock.prepare = { [weak self] direct, reader in
+            dock.prepare = { [weak self, weak dock] direct, reader in
                 guard let self, self.canSend() else { return false }
                 if !self.inPractice { self.output.begin(direct: direct, reader: reader) }
+                dock?.engine.navigatingMenu = !self.inPractice && self.output.selectingMenu
                 return true
             }
             dock.onOutput = { [weak self] actions in
@@ -99,7 +123,15 @@ import ThumbCore
         voices.onChange = { [weak self] in self?.updateVoiceSettings() }
         applyVoiceSettings()
         guide.onChange = { [weak self] in self?.preferencesChanged() }
-        guide.onPermission = { [weak self] in self?.askForAccess() }
+        guide.onTransparency = { [weak self] value in
+            self?.docks.forEach { $0.setTransparency(value) }
+        }
+        guide.onTransparency(testing ? 0 : defaults.double(forKey: "panelTransparency"))
+        output.allowed = { [weak self] in
+            guard let self else { return false }
+            return self.testing ? self.access.state.post : CGPreflightPostEventAccess()
+        }
+        voiceOutput.mayStart = { [weak self] in self?.output.allowed() == true }
         guide.onPractice = { [weak self] active in self?.practiceChanged(active) }
         refresh()
     }
@@ -107,8 +139,15 @@ import ThumbCore
         showGuide()
         return true
     }
-    func applicationDidChangeScreenParameters(_ notification: Notification) { if configured { refresh() } }
-    func applicationWillTerminate(_ notification: Notification) { cancelAll() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        guard configured else { return }
+        cancelAll()
+        docks.filter { $0.panel.isVisible }.forEach { $0.place() }
+    }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if configured && !testing { access.refresh() }
+    }
+    func applicationWillTerminate(_ notification: Notification) { access.stop(); cancelAll() }
 
     @objc func cancelAll() {
         docks.forEach { $0.cancel() }
@@ -149,20 +188,21 @@ import ThumbCore
         return true
     }
     @objc private func frontChanged() {
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard pid != lastFront else { return }
+        lastFront = pid
+        output.endMenu()
         cancelVoice()
         // A synthetic mouse-down can itself activate a window. Don't interrupt an active drag.
-        for dock in docks where !dock.engine.isActive && dock.engine.needsTick { dock.cancel() }
+        for dock in docks where !dock.engine.isDragging && (dock.engine.needsTick || dock.engine.isActive) { dock.cancel() }
     }
     func cancelVoice() {
         for dock in docks where dock.surface.voicePressed { dock.cancel() }
         voiceOutput.cancel()
         currentPress = nil
     }
-    private func canSend() -> Bool {
-        if inPractice || testing || CGPreflightPostEventAccess() { return true }
-        guide.show()
-        return false
-    }
+    private func canSend() -> Bool { inPractice || access.refresh() }
+
     private func refresh() {
         cancelAll()
         for dock in docks {
@@ -175,6 +215,10 @@ import ThumbCore
     func expand(_ dock: CornerDock, _ mode: Tool) {
         for other in docks where other !== dock && other.panel.isVisible && other.mode != .collapse {
             other.show(.collapse)
+        }
+        if mode == .more && dock.mode != .more {
+            lastPanelMode = dock.mode == .reader ? .reader : .pad
+            lastScroll = dock.surface.fullScroll
         }
         dock.show(mode)
     }
@@ -194,8 +238,8 @@ import ThumbCore
                 else { defaults.set(other.side.rawValue + 1, forKey: "sides"); refresh() }
             }
             lastSide = other.side
-            let target: Tool = inPractice && practice.topic == .reader ? .reader : .pad
-            expand(other, target)
+            expand(other, lastPanelMode)
+            other.surface.fullScroll = lastPanelMode == .pad && lastScroll
         case .precision:
             precision.toggle()
             docks.forEach { $0.surface.precision = precision }
@@ -212,13 +256,6 @@ import ThumbCore
         }
     }
 
-    @objc private func askForAccess() {
-        guard !testing else { return }
-        _ = CGRequestPostEventAccess()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
-    }
     @objc private func showGuide() {
         if inPractice { practice.close() }
         cancelAll()
@@ -264,7 +301,11 @@ import ThumbCore
             else if dock.panel.isVisible { dock.place() }
             else { dock.show(.collapse) }
         }
-        if !paused, let mode, old?.panel.isVisible != true { expand(preferred, mode) }
+        if !paused, let mode, old?.panel.isVisible != true {
+            let scroll = old?.surface.fullScroll ?? false
+            expand(preferred, mode)
+            preferred.surface.fullScroll = mode == .pad && scroll
+        }
     }
     @objc private func togglePractice() {
         if inPractice { practice.close() } else { startPractice() }
@@ -283,13 +324,9 @@ import ThumbCore
             entry.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
             menu.addItem(entry)
         }
-        if !CGPreflightPostEventAccess() && !inPractice {
-            add("开启辅助功能…", #selector(askForAccess), "hand.raised")
-            menu.addItem(.separator())
-        }
         if !paused {
             add("触控板", #selector(openPad), "cursorarrow")
-            add("阅读", #selector(openReader), "book")
+            add(Tool.reader.label.1, #selector(openReader), Tool.reader.label.0)
             if docks.contains(where: { $0.mode != .collapse && $0.panel.isVisible }) {
                 add("收起面板", #selector(collapse), "chevron.down")
             }

@@ -79,7 +79,7 @@ extension App {
             try await picture(window, "practice")
             if !lite {
                 practice.apply(.dragStart)
-                practice.apply(.move(dx: 262/0.36, dy: 0))
+                practice.apply(.move(dx: 262, dy: 0))
                 practice.apply(.dragEnd)
                 try await picture(window, "success")
                 practice.close()
@@ -107,6 +107,19 @@ extension App {
             for mode in [Tool.pad, .reader, .more] {
                 dock.show(mode)
                 try await picture(dock.panel, mode == .more ? "tools" : mode == .pad ? "pad" : "reader")
+                if mode == .reader {
+                    dock.surface.offset = .init(x: 0, y: 46)
+                    try await picture(dock.panel, "reading")
+                    dock.surface.offset = .zero
+                    let saved = dock.preferences
+                    for scale in [DockLimits.layoutScale(0.75), DockLimits.layoutScale(1.5)] {
+                        dock.preferences = { (scale, DockLimits.defaultAcceleration) }
+                        dock.place()
+                        try await picture(dock.panel, scale < 1 ? "compact-reader" : "large-reader")
+                    }
+                    dock.preferences = saved
+                    dock.place()
+                }
                 if mode == .pad && !lite {
                     dock.surface.fullScroll = true
                     try await picture(dock.panel, "scroll")

@@ -72,6 +72,7 @@ struct GestureTests {
     @Test(arguments: [60, 120])
     func fastSwipeCanCrossDisplay(_ hz: Int) throws {
         let pad = GestureEngine()
+        pad.acceleration = 1
         let steps = hz / 6
         pad.finger(.zero, 0)
         var travel: CGFloat = 0
@@ -226,11 +227,13 @@ struct GestureTests {
     @Test func rightTapCanLiftTogetherOrStaggered() {
         let pad = GestureEngine()
         pad.pair(.zero, p(55), 0)
-        #expect(pad.lift(0.1) == [.rightClick])
+        #expect(pad.lift(0.1).isEmpty && pad.needsTick)
+        #expect(pad.tick(time: 0.19).isEmpty)
         pad.finger(.zero, 0.3)
         pad.pair(.zero, p(55), 0.33)
         #expect(pad.finger(p(55), 0.37).isEmpty)
         #expect(pad.lift(0.4) == [.rightClick])
+        #expect(pad.tick(time: 0.9).isEmpty && !pad.needsTick)
         pad.pair(.zero, p(55), 0.6)
         pad.finger(p(55), 0.67)
         pad.finger(p(66), 0.69)
@@ -339,5 +342,147 @@ struct GestureTests {
         #expect(pad.lift(0.7, mode: .reader).isEmpty)
         pad.reader(.zero, 0.8)
         #expect(pad.lift(1.3, mode: .reader).isEmpty)
+    }
+}
+
+@Test(arguments: [0.4, 1.0, 1.8])
+func precisionAndPointerExtremes(_ value: Double) throws {
+    let engine = GestureEngine()
+    for gain in [1.0, 0.24] {
+        engine.pointerSpeed = DockLimits.pointer(value) * gain
+        engine.finger(.zero, 0)
+        let delta = try #require(engine.finger(p(4), 0.1).move)
+        #expect(abs(delta.x - 0.72*value*gain) < 0.001)
+        _ = engine.cancel()
+    }
+}
+
+@Test func tapThenDragWithoutDoubleClick() throws {
+    let pad = GestureEngine()
+    pad.finger(p(55), 0)
+    #expect(pad.lift(0.05) == [.click(count: 1)])
+    #expect(pad.finger(p(58), 0.16).isEmpty)
+    #expect(pad.finger(p(59), 0.17).isEmpty)
+    let start = pad.finger(p(70), 0.36)
+    #expect(start.count == 2 && start.first == .dragStart && pad.isDragging)
+    #expect(try #require(Array(start.dropFirst()).move).x > 0)
+    #expect(pad.lift(0.43) == [.dragEnd])
+    #expect(pad.cancel().isEmpty && pad.tick(time: 0.9).isEmpty)
+}
+
+@Test func doubleTapHoldAndInterruption() {
+    let pad = GestureEngine()
+    pad.finger(.zero, 0)
+    pad.lift(0.06)
+    pad.finger(p(2), 0.13)
+    #expect(pad.tick(time: 0.25).isEmpty)
+    #expect(pad.tick(time: 0.35).isEmpty)
+    #expect(pad.finger(p(14), 0.36).first == .dragStart)
+    #expect(pad.pair(p(2),p(30),0.37) == [.dragEnd])
+    #expect(pad.lift(0.4).isEmpty)
+    #expect(!pad.isDragging && !pad.needsTick)
+}
+
+@Test func tapThenScrollOrDistantMotionDoesNotGrab() {
+    for (dt, x, rail) in [(0.10, 0.0, true),(0.56, 0.0, false),(0.10, 80.0, false)] {
+        let pad = GestureEngine()
+        pad.finger(.zero, 0)
+        pad.lift(0.05)
+        pad.finger(p(x), dt, rail: rail)
+        let output = pad.finger(p(x, 20), dt+0.03, rail: rail)
+        #expect(!pad.isDragging && (rail ? output.wheel != nil : output.move != nil))
+        #expect(!pad.cancel().contains(.dragEnd))
+    }
+}
+
+@Test func accelerationAndReversal() throws {
+    var distances: [CGFloat] = []
+    for value in [0.0, DockLimits.defaultAcceleration, 1.0] {
+        let pad = GestureEngine()
+        pad.acceleration = value
+        pad.finger(.zero, 0)
+        let fast = try #require(pad.finger(p(27), 0.016).move)
+        distances.append(fast.x)
+        let correction = try #require(pad.finger(p(26), 0.028).move)
+        #expect(abs(correction.x + 0.72) < 0.0001)
+        #expect(pad.lift(0.04).isEmpty && !pad.needsTick)
+    }
+    #expect(abs(distances[0] - 24*0.72) < 0.001)
+    #expect(distances[1] > distances[0] && distances[1] < 0.5*distances[2])
+    #expect(DockLimits.acceleration(-1) == 0 && DockLimits.acceleration(2) == 1)
+    #expect(DockLimits.acceleration(.nan) == DockLimits.defaultAcceleration)
+    #expect(DockLimits.scale(-1) == 0.75 && DockLimits.scale(99) == 1.5 && DockLimits.scale(.infinity) == 1)
+}
+
+@Test func fullSizeBaseline() {
+    #expect(DockLimits.layoutScale(1) == 1.25)
+    #expect(DockLimits.layoutScale(0.80) == 1.0)
+    #expect(DockLimits.layoutScale(.nan) == 1.25)
+}
+
+@Test func singlePairWaitsThenOpensOneMenu() {
+    let pad = GestureEngine()
+    pad.pair(.zero, p(38), 0)
+    #expect(pad.lift(0.04).isEmpty)
+    #expect(pad.tick(time: 0.15).isEmpty)
+    #expect(pad.tick(time: 0.37) == [.rightClick])
+    #expect(!pad.needsTick && pad.tick(time: 0.48).isEmpty)
+}
+
+@Test func cancelledOrPanningSecondPairNeverPostsAStaleMenu() {
+    let pad = GestureEngine()
+    pad.pair(.zero, p(38), 0)
+    pad.lift(0.05)
+    pad.pair(.zero,p(40),0.12)
+    #expect(pad.pair(p(0,22),p(40,22),0.18).wheel != nil)
+    #expect(pad.lift(0.36).isEmpty && pad.tick(time: 0.75).isEmpty)
+    pad.pair(.zero,p(30),1)
+    pad.lift(1.04)
+    #expect(pad.cancel().isEmpty && pad.tick(time: 2).isEmpty)
+}
+
+@Test func fastSwipeFollowingTapIsNeverDrag() {
+    for delay in [0.01,0.06,0.12,0.17] {
+        let pad = GestureEngine()
+        pad.finger(.zero, 0)
+        pad.lift(0.05)
+        pad.finger(.zero, 0.12)
+        #expect(pad.finger(p(16),0.12+delay).move != nil)
+        #expect(pad.tick(time: 0.72).isEmpty && !pad.isDragging)
+        #expect(pad.lift(0.78).isEmpty)
+    }
+}
+
+@Test func secondPressJitterAndReleaseOnlyDoubleClicks() {
+    let pad = GestureEngine()
+    pad.finger(.zero,0); pad.lift(0.05)
+    pad.finger(p(2),0.10)
+    #expect(pad.finger(p(6),0.19).isEmpty)
+    #expect(pad.tick(time: 0.34).isEmpty)
+    #expect(pad.lift(0.36) == [.click(count: 2)])
+}
+
+@Test func disablingTapDragStillAllowsOrdinaryLongHold() {
+    let pad = GestureEngine()
+    pad.doubleTapDrag = false
+    pad.finger(.zero,0); pad.lift(0.04)
+    pad.finger(.zero,0.10)
+    #expect(pad.finger(p(15),0.31).move != nil)
+    #expect(pad.lift(0.4).isEmpty)
+    pad.finger(.zero,1)
+    #expect(pad.tick(time: 1.40) == [.dragStart])
+    #expect(pad.lift(1.45) == [.dragEnd])
+}
+
+@Test func restingInMenuCannotDragOrDoubleClick() {
+    let pad = GestureEngine()
+    pad.navigatingMenu = true
+    pad.finger(.zero,0)
+    #expect(!pad.needsTick && pad.tick(time: 0.50).isEmpty)
+    #expect(pad.finger(p(20),0.60).move != nil)
+    #expect(pad.lift(0.63).isEmpty)
+    for start in [1.0, 1.12] {
+        pad.finger(.zero,start)
+        #expect(pad.lift(start+0.055) == [.click(count: 1)])
     }
 }

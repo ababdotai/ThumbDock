@@ -8,6 +8,7 @@ let package = Package(
     targets: [
         .target(name: "ThumbCore"),
         .executableTarget(name: "ThumbDock", dependencies: ["ThumbCore"]),
+        .executableTarget(name: "ThumbDockReceiver", dependencies: ["ThumbCore"]),
         .testTarget(name: "ThumbCoreTests", dependencies: ["ThumbCore"])
     ]
 )

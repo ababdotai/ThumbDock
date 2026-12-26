@@ -1,11 +1,12 @@
 import AppKit
+import ThumbCore
 
 final class ContactRecognizer: NSGestureRecognizer, NSGestureRecognizerDelegate {
     private(set) var points = [CGPoint]() // local points
     private(set) var direct = false
     private(set) var time: TimeInterval = 0
     private var lastPosition = CGPoint.zero
-    static let tag: Int64 = 0x5468756D62
+    static let tag = ProbeState.tag
 
     var captures: (CGPoint) -> Bool = { _ in true }
     func attach(to surface: NSView) {

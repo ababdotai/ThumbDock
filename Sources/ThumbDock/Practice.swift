@@ -151,20 +151,20 @@ import ThumbCore
             tip = voice.hint + "练习时不会录音。"
         case .corner:
             title = "试试角落按钮"
-            tip = "按住手指图标，朝屏幕中央横滑打开阅读。轻点可打开触控板。"
+            tip = "按住手指图标，朝屏幕中央横滑打开翻页。轻点可打开触控板。"
         case .pointer:
             title = "移动指针，点按文稿"
             tip = "在下角触控板上滑动，移到文稿上再轻点。试试连续轻点两次。"
         case .drag:
             title = "试着把文稿拖进文件夹"
             tip = board.success ? "移入成功。试试滑动侧边滚动条，或双指捏合缩放。"
-                : "在屏幕下角的触控板上按住约 0.4 秒，再向右滑动并松手。"
+                : "轻点一次，第二次按稳片刻后向右拖。也可以长按约 0.4 秒再拖。"
         case .scroll:
             title = "用一根手指滚动短文"
             tip = "在触控板的侧边竖条上滑动。轻点竖条，也可以用整块触控板滚动。"
         case .reader:
-            title = "试试连续阅读"
-            tip = "在下角的阅读区上推，保持不动。松手停下，下拉回看，轻点翻页。"
+            title = "试试翻页和连续滚动"
+            tip = "点“下一页”或“上一页”。在连续滚动区上下滑动，保持速度，松手即停。"
         case .zoom:
             title = "放大或缩小文稿"
             tip = "在下角触控板上张开或捏合两指，也可以轻点底部的放大和缩小按钮。"
@@ -216,8 +216,11 @@ private final class PracticeBoard: NSView {
         state.pulse = false
         switch action {
         case let .move(dx, dy):
-            state.cursor = bounded(.init(x: state.cursor.x + dx * 0.36,
-                                         y: state.cursor.y + dy * 0.36), inset: 11)
+            // Drag practice already starts on the file. Keep displacement at
+            // actual pointer scale so a single stroke can reach the folder.
+            let gain: CGFloat = topic == .drag ? 1 : 0.36
+            state.cursor = bounded(.init(x: state.cursor.x + dx * gain,
+                                         y: state.cursor.y + dy * gain), inset: 11)
             if let offset = state.grab {
                 state.file = bounded(.init(x: state.cursor.x + offset.x,
                                           y: state.cursor.y + offset.y), inset: 32 * state.zoom)

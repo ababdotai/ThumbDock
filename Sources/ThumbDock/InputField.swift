@@ -10,9 +10,9 @@ final class InputField: NSView {
         guard let surface else { return }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(surface.mode == .reader ? "阅读摇杆" : surface.fullScroll ? "全板滚动" : "触控区域")
-        setAccessibilityHelp(surface.mode == .reader ? "上推向下阅读，下拉回看，松手停止。" :
-                                "轻点侧边滚动条可在移动指针和全板滚动间切换。")
+        setAccessibilityLabel(surface.mode == .reader ? "连续滚动" : surface.fullScroll ? "全板滚动" : "触控区域")
+        setAccessibilityHelp(surface.mode == .reader ? "上滑看下文，下滑回看，松手停止。轻点翻到下一页。" :
+                                "双指轻点或双指双击打开右键菜单。长按拖移，轻点侧边竖条切换全板滚动。")
         if surface.mode == .pad {
             setAccessibilityCustomActions([NSAccessibilityCustomAction(
                 name: surface.fullScroll ? "恢复指针" : "开启全板滚动",
@@ -28,7 +28,7 @@ final class InputField: NSView {
         NSBezierPath(roundedRect: inset, xRadius: 15, yRadius: 15).addClip()
         if surface.mode == .reader { reader(surface) } else { pad(surface) }
         if surface.training {
-            let start: CGFloat = surface.mode == .pad && surface.side == .left ? 49 : 0
+            let start: CGFloat = surface.mode == .reader ? bounds.midX-8 : surface.side == .left ? surface.rail.width : 0
             Ink.text("练习", at: .init(x: start + 27, y: bounds.height - 17), size: 11, color: .secondaryLabelColor, weight: .medium)
         }
         if surface.mode != .reader || surface.touches.count > 1 {
@@ -48,57 +48,70 @@ final class InputField: NSView {
         let fg = NSColor.labelColor
         let accent = NSColor.controlAccentColor
         let track = rail.insetBy(dx: 5, dy: 5)
+        let scale = surface.scale
         Ink.box(track, 11, scrolling ? accent.withAlphaComponent(0.16) : fg.withAlphaComponent(0.055),
                 scrolling ? accent.withAlphaComponent(0.72) : nil)
         let rx = rail.midX
-        Ink.symbol("chevron.up", at: .init(x: rx, y: cy + 54), size: 11, color: fg)
-        Ink.text(scrolling ? "指" : "滚", at: .init(x: rx, y: cy + 8), size: 12, color: fg, weight: .medium)
-        Ink.text(scrolling ? "针" : "动", at: .init(x: rx, y: cy - 8), size: 12, color: fg, weight: .medium)
-        Ink.symbol("chevron.down", at: .init(x: rx, y: cy - 54), size: 11, color: fg)
+        Ink.symbol("chevron.up", at: .init(x: rx, y: cy + track.height*0.35), size: 11*scale, color: fg)
+        Ink.text(scrolling ? "指" : "滚", at: .init(x: rx, y: cy + 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
+        Ink.text(scrolling ? "针" : "动", at: .init(x: rx, y: cy - 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
+        Ink.symbol("chevron.down", at: .init(x: rx, y: cy - track.height*0.35), size: 11*scale, color: fg)
         let active = surface.dragging || scrolling || surface.precision
         let icon = scrolling ? "arrow.up.and.down.and.arrow.left.and.right" : surface.dragging ? "hand.draw" :
             surface.precision ? "scope" : "cursorarrow.motionlines"
         let hint = scrolling ? "全板滚动" : surface.dragging ? "松手放下" :
-            surface.precision ? "精细定位" : "滑动移指针，按住拖移"
+            surface.precision ? "精细定位" : "滑动移指针 · 双指轻点右键"
         if surface.touches.isEmpty || active {
-            Ink.symbol(icon, at: .init(x: cx, y: cy + 14), size: 22,
+            Ink.symbol(icon, at: .init(x: cx, y: cy + 14*scale), size: 22*scale,
                        color: active ? accent : .secondaryLabelColor, weight: .regular)
-            Ink.text(hint, at: .init(x: cx, y: cy - 15), size: 12,
+            Ink.text(hint, at: .init(x: cx, y: cy - 15*scale), size: max(12,12*scale),
                      color: UIOptions.highContrast ? .labelColor : .secondaryLabelColor)
         }
     }
 
     private func reader(_ surface: Surface) {
-        let p = bounds.center
+        let center = bounds.center
+        let scale = surface.scale
         let offset = surface.offset
-        let horizontal = surface.navigating
-        let delta = max(-40, min(40, offset.y * 0.7))
-        let text: NSColor = UIOptions.highContrast ? .labelColor : .secondaryLabelColor
-        let track = CGRect(x: p.x-3, y: p.y-42, width: 6, height: 84)
-        let fill = NSColor.controlAccentColor
-        Ink.box(track, 3, NSColor.labelColor.withAlphaComponent(0.12))
-        if !horizontal && abs(delta) > 2 {
-            Ink.box(CGRect(x: p.x-3, y: p.y+min(0,delta), width: 6, height: abs(delta)), 3, fill)
+        let fg: NSColor = UIOptions.highContrast ? .labelColor : .secondaryLabelColor
+        let accent = NSColor.controlAccentColor
+        if surface.navigating {
+            let back = offset.x < 0
+            let ready = surface.pendingNavigation != nil
+            let tool: Tool = back ? .back : .forward
+            Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + 14*scale),
+                       size: 23*scale, color: ready ? accent : fg, weight: .semibold)
+            Ink.text(ready ? "松手" + tool.label.1 : "继续横滑", at: .init(x: center.x, y: center.y-16*scale),
+                     size: max(13,14*scale), weight: .medium)
+            return
         }
-        let thumb = CGPoint(x: p.x, y: p.y+(horizontal ? 0 : delta))
+        let moving = abs(offset.y) > 6
+        let trackX = center.x - 53*scale
+        let travel = 39*scale
+        let delta = min(1, max(-1,offset.y/64))*travel
+        Ink.box(.init(x: trackX-2*scale, y: center.y-travel, width: 4*scale, height: 2*travel),
+                2*scale, NSColor.labelColor.withAlphaComponent(0.14))
+        if moving {
+            Ink.box(.init(x: trackX-2*scale, y: center.y+min(0,delta), width: 4*scale, height: abs(delta)),
+                    2*scale, accent)
+        }
+        let knob = CGPoint(x: trackX, y: center.y+delta)
         Ink.shadowed {
-            Ink.circle(thumb, 14, .white, .black.withAlphaComponent(0.13), width: 0.5)
+            Ink.circle(knob, 15*scale, moving ? .selectedContentBackgroundColor : .controlBackgroundColor,
+                       UIOptions.border, width: 0.6)
         }
-        Ink.symbol("arrow.up.and.down", at: thumb, size: 13, color: .black.withAlphaComponent(0.7))
-        Ink.text("上推阅读", at: .init(x: p.x, y: p.y + 65), size: 12, color: text)
-        Ink.text("下拉回看", at: .init(x: p.x, y: p.y - 65), size: 12, color: text)
-        if horizontal && abs(offset.x) > 4 {
-            let sign: CGFloat = offset.x < 0 ? -1 : 1
-            let selected = surface.pendingNavigation != nil
-            let color: NSColor = selected ? .labelColor : text
-            let cx = p.x + sign*89
-            if selected {
-                Ink.box(CGRect(x: cx-36, y: p.y-16, width: 72, height: 32), 16,
-                        fill.withAlphaComponent(0.16), fill)
-            }
-            Ink.symbol(sign < 0 ? "chevron.left" : "chevron.right",
-                       at: .init(x: cx+sign*19, y: p.y), size: 11, color: color)
-            Ink.text(sign < 0 ? "返回" : "前进", at: .init(x: cx-sign*5, y: p.y), size: 12, color: color)
+        let symbol = moving ? (delta > 0 ? "arrow.up" : "arrow.down") : "arrow.up.and.down"
+        Ink.symbol(symbol, at: knob, size: 14*scale, color: moving ? .alternateSelectedControlTextColor : .labelColor)
+        let x = center.x + 19*scale
+        Ink.text(moving ? (delta > 0 ? "查看下文" : "回看前文") : "连续滚动",
+                 at: .init(x: x, y: center.y+11*scale), size: max(14,15*scale), weight: .semibold)
+        Ink.text(moving ? "松手即停" : "上下滑，松手停", at: .init(x: x, y: center.y-12*scale),
+                 size: max(12,12*scale), color: fg)
+        if moving {
+            let amount = min(1, (abs(offset.y)-6)/58)
+            let bar = CGRect(x: x-35*scale, y: center.y-33*scale, width: 70*scale, height: 4*scale)
+            Ink.box(bar, 2*scale, NSColor.labelColor.withAlphaComponent(0.12))
+            Ink.box(.init(origin: bar.origin, size: .init(width: bar.width*amount, height: bar.height)), 2*scale, accent)
         }
     }
 }

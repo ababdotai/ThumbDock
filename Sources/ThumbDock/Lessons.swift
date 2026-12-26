@@ -5,22 +5,22 @@ enum Lesson: Int, CaseIterable, Identifiable {
     case corner, pointer, drag, scroll, reader, zoom, voice
     var id: Int { rawValue }
     var title: String {
-        ["角落按钮", "移动与点按", "拖移", "滚动", "连续阅读", "双指手势", "语音输入"][rawValue]
+        ["角落按钮", "移动与点按", "拖移", "滚动", "翻页", "双指手势", "语音输入"][rawValue]
     }
     var symbol: String {
         ["hand.tap", "cursorarrow", "hand.draw", "arrow.up.and.down", "book", "hand.pinch", "mic"][rawValue]
     }
     var heading: String {
-        ["从屏幕下角开始", "慢滑定位，快滑跨屏", "按住，再移动", "用一根手指滚动", "推得越远，滚动越快", "滚动、缩放与右键", "用麦克风触发输入法"][rawValue]
+        ["从屏幕下角开始", "控制指针快慢", "轻点，再按住拖动", "用一根手指滚动", "点按翻页，滑动滚动", "滚动、缩放与右键", "用麦克风触发输入法"][rawValue]
     }
     var tip: String {
         switch self {
-        case .corner: return "轻点打开触控板。按住向屏幕中央横滑打开阅读，上滑切换应用。滑回原位可取消。"
-        case .pointer: return "在触控区滑动来移动指针。抬起后可以接着滑。轻点一次或两次即可单击或双击。"
-        case .drag: return "将指针移到目标上，在触控区按住约 0.4 秒。看到拖移提示后再滑动，松手放下。"
+        case .corner: return "轻点打开触控板。按住向屏幕中央横滑打开翻页，上滑切换应用。滑回原位可取消。"
+        case .pointer: return "滑动移动指针，轻点一次或两次即可单击或双击。指针太快时，在“通用”调低指针速度或加速。"
+        case .drag: return "轻点一次，第二次按稳片刻后再拖动。也可长按约 0.4 秒再拖。可在通用中关闭双击按住拖移。"
         case .scroll: return "在外侧竖条上滑动以滚动。轻点竖条后，整块触控板都能滚动。再点一次恢复指针。"
-        case .reader: return "从任意位置上推可向下阅读，下拉回看，松手即停。轻点翻到下一页，左右滑动可返回或前进。"
-        case .zoom: return "双指一起滑动可滚动，轻点可右击。张开或捏合手指可分档缩放，也可用底部的放大和缩小按钮。"
+        case .reader: return "靠手边的两个大按钮用于翻页。连续滚动区上滑看下文，下滑回看，松手即停。横滑可返回或前进。"
+        case .zoom: return "双指轻点或双指双击可打开右键菜单。双指滑动滚动，张开或捏合手指缩放。"
         case .voice: return "先点进输入框，再按住角落的麦克风说话，松手结束。默认映射到 Fn。其他输入法可在“语音”中设置。"
         }
     }
@@ -172,7 +172,7 @@ final class Illustration: NSView {
             let start = CGPoint(x: c.x-sign*66, y: c.y-59)
             Ink.shadowed { Ink.circle(start, 22, .windowBackgroundColor, .separatorColor) }
             Ink.symbol("hand.tap", at: start, size: 17)
-            let labels = ["阅读","触控板","切换应用"]
+            let labels = ["翻页","触控板","切换应用"]
             let symbols = ["book","cursorarrow","rectangle.on.rectangle"]
             for i in 0..<3 {
                 let angle = CGFloat(i)*CGFloat.pi/4
@@ -207,9 +207,16 @@ final class Illustration: NSView {
             }
             trail(.init(x: x,y:c.y-42), .init(x:x,y:c.y+41))
         case .reader:
-            Ink.box(CGRect(x:c.x-3,y:c.y-49,width:6,height:98),3, NSColor.labelColor.withAlphaComponent(0.15))
-            Ink.symbol("arrow.down", at:.init(x:c.x+63,y:c.y),size:20,color:.secondaryLabelColor)
-            trail(.init(x:c.x,y:c.y-5),.init(x:c.x,y:c.y+41))
+            let buttons = c.x - sign*66, scroll = c.x + sign*47
+            for (i, label) in ["上一页", "下一页"].enumerated() {
+                let y = c.y + (i == 0 ? 27 : -27)
+                Ink.box(CGRect(x:buttons-42,y:y-23,width:84,height:46),11,
+                        i == 0 ? surface : .selectedContentBackgroundColor, UIOptions.border)
+                Ink.text(label, at: .init(x:buttons, y:y), size: 13,
+                         color: i == 0 ? .labelColor : .alternateSelectedControlTextColor, weight: .medium)
+            }
+            Ink.text("连续滚动", at: .init(x:scroll, y:c.y-40), size: 12)
+            trail(.init(x:scroll,y:c.y-10), .init(x:scroll,y:c.y+34))
         case .zoom:
             for d in [-1.0,1.0] {
                 trail(.init(x:c.x+d*20,y:c.y+d*6),.init(x:c.x+d*77,y:c.y+d*28))

@@ -17,8 +17,11 @@ public enum PadAction: Equatable {
 /// 只在 needsTick 时按显示刷新率调用 tick。失焦、中断、收起时务必转发 cancel 的输出。
 public final class GestureEngine {
     public var pointerSpeed: CGFloat = 1
+    public var acceleration = DockLimits.defaultAcceleration
     public var scrollSpeed: CGFloat = 1
     public var doubleTapInterval: TimeInterval = 0.36
+    public var doubleTapDrag = true
+    public var navigatingMenu = false
     public var isDragging: Bool { phase == .dragging }
     public var isActive: Bool { phase != .idle }
     public private(set) var readingOffset: CGPoint = .zero
@@ -29,7 +32,7 @@ public final class GestureEngine {
         return readingOffset.x < 0 ? .back : .forward
     }
     public var needsTick: Bool {
-        momentum != nil || (phase == .pending && holdToDrag) || readerMoving
+        momentum != nil || (phase == .pending && holdToDrag) || readerMoving || pendingSecondary != nil
     }
 
     private enum Phase {
@@ -41,7 +44,7 @@ public final class GestureEngine {
     private var mode: PadMode = .pointer
     private var rail = false
     private var stoppedMomentum = false
-    private var holdToDrag: Bool { mode == .pointer && !rail }
+    private var holdToDrag: Bool { mode == .pointer && !rail && !navigatingMenu }
     private let holdDelay = 0.38
     private let tapSlop: CGFloat = 3
     private var origin: CGPoint = .zero
@@ -49,6 +52,12 @@ public final class GestureEngine {
     private var last: CGPoint = .zero
     private var sampled: TimeInterval = 0
     private var lastTap: (point: CGPoint, time: TimeInterval)?
+    private var secondContact = false
+    private var mayGrabOnSecond = false
+    private var pendingSecondary: (center: CGPoint, until: TimeInterval)?
+    private var previousSecondary: (center: CGPoint, until: TimeInterval)?
+    private var repeatedPair = false
+    private var lastStep = CGPoint.zero
     private var speed: CGFloat = 0
     private var gap: CGFloat = 0
     private var mayRightClick = false
@@ -69,10 +78,14 @@ public final class GestureEngine {
         }
         guard let point = points.first else { return finish(at: time) }
         if phase == .idle {
+            previousSecondary = pendingSecondary
+            pendingSecondary = nil
+            repeatedPair = false
             stoppedMomentum = momentum != nil
             momentum = nil
             velocity = .zero
             speed = 0
+            lastStep = .zero
             self.mode = mode
             rail = onRail
             started = time
@@ -80,7 +93,15 @@ public final class GestureEngine {
             last = point
             origin = point
             phase = .pending
-            if !holdToDrag { lastTap = nil }
+            secondContact = false
+            mayGrabOnSecond = false
+            if holdToDrag, let tap = lastTap {
+                secondContact = time >= tap.time && time - tap.time <= doubleTapInterval
+                    && distance(tap.point, point) <= 26
+                mayGrabOnSecond = secondContact && doubleTapDrag && time - tap.time <= 0.30
+                    && distance(tap.point, point) <= 16
+            }
+            lastTap = nil
         }
         if phase == .blocked { return [] }
         if points.count == 2 {
@@ -124,23 +145,28 @@ public final class GestureEngine {
             return []
         }
 
-        var actions = beginDragIfHeld(time)
-        if !actions.isEmpty && length(displacement) <= tapSlop {
+        // A fast swipe immediately after a tap is a reposition, not a grab.
+        // Require both a settled second contact and deliberate movement.
+        let slop: CGFloat = mayGrabOnSecond ? 5 : tapSlop
+        let secondDrag = phase == .pending && mayGrabOnSecond &&
+            time - started >= 0.18 && length(displacement) > slop
+        var actions = beginDragIfHeld(time, moved: secondDrag)
+        if !actions.isEmpty && length(displacement) <= slop {
             last = point
             return actions
         }
         var distanceForSpeed: CGFloat?
-        if phase == .pending {
+        if phase == .pending || secondDrag {
             let travel = length(displacement)
-            guard travel > tapSlop else {
+            guard travel > slop else {
                 // 长按进入拖动后从最后一个真实位置开始，避免补走抖动。
                 last = point
                 return []
             }
-            phase = rail ? .scrolling : .moving
+            if !secondDrag { phase = rail ? .scrolling : .moving }
             lastTap = nil
             // 首帧只移动越过点击容差的部分。加速仍按完整行程估速。
-            let fraction = tapSlop / travel
+            let fraction = slop / travel
             last = CGPoint(x: origin.x + displacement.x * fraction,
                            y: origin.y + displacement.y * fraction)
             distanceForSpeed = travel
@@ -150,11 +176,15 @@ public final class GestureEngine {
         if step != .zero {
             let dt = max(1 / 240.0, time - sampled)
             let instantaneous = (distanceForSpeed ?? length(step)) / dt
-            // 只平滑速度，不平滑位置。慢移可以逐像素定位，快甩可横跨整屏。
-            let weight = speed == 0 ? 1 : 1 - exp(-dt / (instantaneous > speed ? 0.025 : 0.014))
+            // Drop stored speed immediately on reversal or a pause. Only
+            // smooth acceleration, never the pointer position or release.
+            if lastStep.x*step.x + lastStep.y*step.y < 0 || dt > 0.08 { speed = 0 }
+            lastStep = step
+            let weight = speed == 0 || instantaneous < speed ? 1 : 1 - exp(-dt / 0.024)
             speed += (instantaneous - speed) * weight
-            let s = min(1, max(0, (speed - 85) / 1040))
-            let gain = (0.72 + 12 * s * s * (3 - 2 * s)) * pointerSpeed
+            let s = min(1, max(0, (speed - 150) / 1000))
+            let boost = DockLimits.acceleration(acceleration) * (isDragging ? 5 : 12)
+            let gain = (0.72 + boost * s * s * (3 - 2 * s)) * pointerSpeed
             actions.append(.move(dx: step.x * gain, dy: step.y * gain))
             last = point
             sampled = time
@@ -162,11 +192,12 @@ public final class GestureEngine {
         return actions
     }
 
-    private func beginDragIfHeld(_ time: TimeInterval) -> [PadAction] {
-        guard phase == .pending, holdToDrag, time - started >= holdDelay else { return [] }
+    private func beginDragIfHeld(_ time: TimeInterval, moved: Bool = false) -> [PadAction] {
+        guard phase == .pending, holdToDrag,
+              moved || time - started >= holdDelay else { return [] }
         phase = .dragging
         lastTap = nil
-        sampled = max(started, time - 1.0 / 60)
+        if !moved { sampled = max(started, time - 1.0 / 60) }
         return [.dragStart]
     }
 
@@ -190,6 +221,9 @@ public final class GestureEngine {
         default:
             let release = isDragging
             mayRightClick = phase == .pending
+            if let previousSecondary {
+                repeatedPair = started <= previousSecondary.until && distance(previousSecondary.center, center) <= 38
+            }
             phase = .twoPending
             readingOffset = .zero
             velocity = .zero
@@ -246,17 +280,19 @@ public final class GestureEngine {
         switch phase {
         case .pending where time - started < holdDelay && !rail && !stoppedMomentum:
             if mode == .reader { return [.pageDown] }
-            if let tap = lastTap, time >= tap.time, time - tap.time <= doubleTapInterval,
-               distance(tap.point, origin) <= 26 {
-                lastTap = nil
-                return [.click(count: 2)]
-            }
+            if navigatingMenu { return [.click(count: 1)] }
+            if secondContact { return [.click(count: 2)] }
             lastTap = (origin, time)
             return [.click(count: 1)]
         case .dragging:
             return [.dragEnd]
         case .twoPending, .finishingTap:
-            return mayRightClick && time - started < holdDelay ? [.rightClick] : []
+            guard mayRightClick && time - started < holdDelay else { return [] }
+            if repeatedPair { return [.rightClick] }
+            // Wait until a second pair has had time to arrive. The two taps
+            // must not open a menu and immediately dismiss it again.
+            pendingSecondary = (origin, time + min(0.32, max(0.22, doubleTapInterval)))
+            return []
         case .panning, .finishingPan, .scrolling:
             startCoasting(at: time)
         case .navigating:
@@ -269,6 +305,10 @@ public final class GestureEngine {
 
     public func tick(time: TimeInterval) -> [PadAction] {
         guard time.isFinite else { return cancel() }
+        if let pendingSecondary, time >= pendingSecondary.until {
+            self.pendingSecondary = nil
+            return [.rightClick]
+        }
         if readerMoving {
             let dt = min(0.05, time - readAt)
             guard dt > 0 else { return [] }
@@ -298,6 +338,10 @@ public final class GestureEngine {
         readingOffset = .zero
         lastTap = nil
         momentum = nil
+        pendingSecondary = nil
+        previousSecondary = nil
+        repeatedPair = false
+        mayGrabOnSecond = false
         return release ? [.dragEnd] : []
     }
 

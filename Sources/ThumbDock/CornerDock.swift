@@ -17,8 +17,11 @@ enum VoiceContact { case begin, finish, cancel }
     var onBegin: () -> Void = {}
     var onVoice: (VoiceContact) -> Bool = { _ in false }
     var voiceRequiresHold: Bool = true
+    var doubleTapDrag: () -> Bool = { true }
+    var preferences: () -> (scale: CGFloat, acceleration: CGFloat) = { (1, DockLimits.defaultAcceleration) }
     private var display: CADisplayLink?
     private var fade: Timer?
+    private var activeOpacity: CGFloat = 1
     private var reveal: Timer?
     private var hovered = false
     private var anchor = CGPoint.zero
@@ -44,7 +47,7 @@ enum VoiceContact { case begin, finish, cancel }
             self.hovered = inside
             if inside {
                 self.fade?.invalidate()
-                self.panel.alphaValue = 1
+                self.panel.alphaValue = self.activeOpacity
             } else { self.scheduleFade() }
         }
         surface.onAction = { [weak self] tool in
@@ -69,10 +72,20 @@ enum VoiceContact { case begin, finish, cancel }
                        time: recognizer.time, direct: recognizer.direct)
         }
     }
+    func setTransparency(_ value: Double) {
+        activeOpacity = 1 - DockLimits.transparency(value)
+        fade?.invalidate()
+        panel.alphaValue = activeOpacity
+        popup.alphaValue = activeOpacity
+        if panel.isVisible, case .none = zone { scheduleFade() }
+    }
     func place() {
         guard let screen = NSScreen.touchTarget else { return }
-        let lift = UserDefaults.standard.double(forKey: "lift")
-        let size = mode == .collapse ? surface.compactSize : Surface.expanded
+        let lift = DockLimits.lift(UserDefaults.standard.double(forKey: "lift"))
+        let available = screen.visibleFrame
+        surface.scale = min(preferences().scale, available.width / Surface.expanded.width,
+                            available.height / Surface.expanded.height)
+        let size = mode == .collapse ? surface.compactSize : surface.expandedSize
         let frame = Corner.frame(inside: screen.visibleFrame, size: size, side: side, inset: 10, lift: lift)
         panel.setFrame(frame, display: true)
         surface.layoutSubtreeIfNeeded()
@@ -85,7 +98,7 @@ enum VoiceContact { case begin, finish, cancel }
         surface.fullScroll = false
         surface.needsDisplay = true
         place()
-        panel.alphaValue = 1
+        panel.alphaValue = activeOpacity
         panel.orderFrontRegardless()
         scheduleFade()
     }
@@ -96,7 +109,7 @@ enum VoiceContact { case begin, finish, cancel }
             MainActor.assumeIsolated {
                 guard let self, self.mode == .collapse, case .none = self.zone else { return }
                 guard !self.hovered, !UIOptions.highContrast else { return }
-                let target: CGFloat = 0.67
+                let target: CGFloat = min(0.67, self.activeOpacity)
                 if UIOptions.reducedMotion { self.panel.alphaValue = target; return }
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.24
@@ -157,7 +170,7 @@ enum VoiceContact { case begin, finish, cancel }
             onBegin()
             if engine.isActive || surface.voicePressed { cancel() }
             fade?.invalidate()
-            panel.alphaValue = 1
+            panel.alphaValue = activeOpacity
             anchor = p
             downTime = time
             canToggleRail = mode == .pad && surface.rail.insetBy(dx: -1, dy: -2).contains(anchor) && !engine.needsTick
@@ -173,9 +186,13 @@ enum VoiceContact { case begin, finish, cancel }
                 let origin = panel.frame.origin
                 fan.choice = nil
                 let handle = surface.launcherCenter
+                let scale = surface.scale
                 let offset = side == .left ? Fan.inset : Fan.size.width - Fan.inset
-                popup.setFrameOrigin(.init(x: origin.x + handle.x - offset,
-                                           y: origin.y + handle.y - Fan.inset))
+                popup.setFrame(.init(x: origin.x + handle.x - offset*scale,
+                                     y: origin.y + handle.y - Fan.inset*scale,
+                                     width: Fan.size.width*scale, height: Fan.size.height*scale), display: false)
+                fan.bounds = CGRect(origin: .zero, size: Fan.size)
+                fan.layoutSubtreeIfNeeded()
                 reveal?.invalidate()
                 reveal = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -186,12 +203,14 @@ enum VoiceContact { case begin, finish, cancel }
             } else if let hit = surface.buttons.first(where: { $0.1.contains(p) }) {
                 _ = engine.cancel()
                 zone = .button(hit.0)
-            } else if mode != .more && surface.pad.insetBy(dx: -8, dy: -2).contains(p) {
+            } else if mode != .more && surface.inputArea.contains(p) {
                 guard prepare(direct, mode == .reader) else { cancel(); return }
                 let defaults = UserDefaults.standard
-                engine.pointerSpeed = defaults.double(forKey: "pointerSpeed") * (surface.precision ? 0.24 : 1)
-                engine.scrollSpeed = defaults.double(forKey: "scrollSpeed")
+                engine.pointerSpeed = DockLimits.pointer(defaults.double(forKey: "pointerSpeed")) * (surface.precision ? 0.24 : 1)
+                engine.acceleration = surface.precision ? 0 : preferences().acceleration
+                engine.scrollSpeed = DockLimits.scroll(defaults.double(forKey: "scrollSpeed"))
                 engine.doubleTapInterval = min(0.5, NSEvent.doubleClickInterval)
+                engine.doubleTapDrag = doubleTapDrag()
                 zone = .surface
             } else { cancel(); return }
         }
