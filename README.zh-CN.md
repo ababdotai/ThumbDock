@@ -13,16 +13,18 @@
 <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-zh-CN.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/poster-zh-CN.png">
-    <img src="docs/media/demo-zh-CN.webp" width="940" alt="从右下角向内滑出翻页面板，上滑滚动 ChatGPT 的回答，再轻点下一页。">
+    <img src="docs/media/demo-zh-CN.webp" width="940" alt="猫爪用 ThumbDock 在 ChatGPT 翻页，切回 Codex 滚动查看改动，再用语音输入需求。">
   </picture>
 </a>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-zh-CN.mp4"><strong>下载中文讲解视频</strong>（36 秒 · 1080p MP4）</a> ·
+  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-zh-CN.mp4"><strong>下载中文有声演示</strong>（41 秒 · 1080p MP4）</a> ·
   <a href="https://github.com/ababdotai/ThumbDock/releases/latest">更新说明与校验值</a>
 </p>
 
-读完 ChatGPT 的建议，切回 Codex，口述下一步需求。视频把实录的 ThumbDock 面板放在示例 Mac 桌面上，使用示例对话、模拟触点和模拟转写，旁白由 AI 合成。
+猫咪用一只爪，你只要一根拇指。读完 ChatGPT 的建议，切回 Codex，滚动查看改动，再说出下一步需求。
+
+<sub>视频在示例 Mac 桌面上展示实录的 ThumbDock 面板。对话、触点和语音输入为模拟演示，旁白和配乐由 AI 生成。</sub>
 
 ## 第一次使用
 
@@ -38,6 +40,7 @@
 | --- | --- |
 | 读长回答 | 从手指图标向屏幕中央横滑。点「下一页」，或在「连续滚动」区上滑并按住，松手即停。 |
 | 切回上一个应用 | 收起面板，从手指图标向上滑。 |
+| 触控板滚动 | 沿侧边竖条上下滑动。轻点「滚动」切换到全板滚动，再点「指针」恢复移动指针。 |
 | 操作指针 | 轻点手指图标打开触控板。滑动移指针，轻点一下是单击，长按再滑动就能拖移。双指轻点是右键。 |
 | 语音输入 | 选中输入框，按住麦克风说话，松手结束。检查文字后，可点触控板底部的「回车」。 |
 

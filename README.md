@@ -13,16 +13,18 @@
 <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-en.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/poster.png">
-    <img src="docs/media/demo.webp" width="940" alt="Swipe inward from the bottom-right corner to open Pages. Slide up to scroll through a ChatGPT reply, then tap Next.">
+    <img src="docs/media/demo.webp" width="940" alt="A cat’s paw uses ThumbDock to scroll through ChatGPT, switch to Codex and dictate a follow-up.">
   </picture>
 </a>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-en.mp4"><strong>Download the narrated demo</strong> (36s · 1080p MP4)</a> ·
+  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-en.mp4"><strong>Download the English demo with sound</strong> (41s · 1080p MP4)</a> ·
   <a href="https://github.com/ababdotai/ThumbDock/releases/latest">Release notes and checksum</a>
 </p>
 
-Read a suggestion in ChatGPT, switch to Codex and dictate a follow-up. The demo uses recorded ThumbDock panels on a staged Mac desktop, sample conversations, simulated touches and dictation, and AI narration.
+A cat needs one paw. You only need a thumb. Follow a ChatGPT reply into Codex, scroll through the changes and dictate a follow-up.
+
+<sub>Recorded ThumbDock panels on a staged Mac desktop. Conversations, touches and dictation are simulated. AI-generated narration and music.</sub>
 
 ## Get started
 
@@ -38,6 +40,7 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, c
 | --- | --- |
 | Read a long reply | Swipe inward from the hand for **Pages**. Tap **Next**, or slide up and hold in **Auto Scroll**. Lift to stop. |
 | Switch back to the last app | Collapse the panel, then swipe up from the hand. |
+| Scroll in Trackpad | Slide up or down on the side strip. Tap **Scroll** to use the entire pad, then tap **Move** to control the pointer again. |
 | Move and click | Tap the hand for **Trackpad**. Slide to move, tap to click, hold and slide to drag. Tap with two fingers to right-click. |
 | Dictate a reply | Focus the text field, hold the mic and speak. Lift to finish. Check the text before tapping **Return**. |
 
