@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 46" width="172" height="46" role="img" aria-labelledby="title">
+  <title id="title">下载最新版</title>
+  <rect width="172" height="46" rx="23" fill="#0668D9"/>
+  <path d="M34 12.5v14m-6-6 6 6 6-6M24 27v3a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-3" stroke="#fff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="101" y="29.5" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="18" font-weight="600" fill="#fff" text-anchor="middle">下载最新版</text>
+</svg>

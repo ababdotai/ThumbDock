@@ -21,9 +21,8 @@ case "${1-patch}" in
 esac
 
 if [[ "$(read_field CFBundleShortVersionString "${plists[1]}")" != "$version" ||
-      "$(read_field CFBundleVersion "${plists[1]}")" != "$build" ||
-      "$(head -n 1 README.md)" != "# ThumbDock $version" ]]; then
-    echo "应用、验证工具和 README 的版本信息不一致，请先核对。" >&2
+      "$(read_field CFBundleVersion "${plists[1]}")" != "$build" ]]; then
+    echo "应用和验证工具的版本信息不一致，请先核对。" >&2
     exit 1
 fi
 # Preserve key order and indentation in the project's compact XML plists.
@@ -34,5 +33,4 @@ done
 sed -i '' -E \
     -e "s|(<key>CFBundleShortVersionString</key><string>)[0-9.]+|\1$next|" \
     -e "s|(<key>CFBundleVersion</key><string>)[0-9]+|\1$((build+1))|" "${plists[@]}"
-sed -i '' "1s/^# ThumbDock .*/# ThumbDock $next/" README.md
 printf 'ThumbDock %s → %s（构建号 %s）\n' "$version" "$next" "$((build+1))"
