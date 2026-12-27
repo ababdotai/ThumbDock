@@ -1,27 +1,28 @@
 import AppKit
+import ThumbCore
 import SwiftUI
 
 enum Lesson: Int, CaseIterable, Identifiable {
     case corner, pointer, drag, scroll, reader, zoom, voice
     var id: Int { rawValue }
     var title: String {
-        ["角落按钮", "移动与点按", "拖移", "滚动", "翻页", "双指手势", "语音输入"][rawValue]
+        [uiText("Corners", "角落按钮"), uiText("Move & Click", "移动与点按"), uiText("Drag", "拖移"), uiText("Scroll", "滚动"), uiText("Pages", "翻页"), uiText("Two Fingers", "双指手势"), uiText("Voice Input", "语音输入")][rawValue]
     }
     var symbol: String {
         ["hand.tap", "cursorarrow", "hand.draw", "arrow.up.and.down", "book", "hand.pinch", "mic"][rawValue]
     }
     var heading: String {
-        ["从屏幕下角开始", "控制指针快慢", "轻点，再按住拖动", "用一根手指滚动", "点按翻页，滑动滚动", "滚动、缩放与右键", "用麦克风触发输入法"][rawValue]
+        [uiText("Start in a bottom corner", "从屏幕下角开始"), uiText("Move and click", "控制指针快慢"), uiText("Tap, hold, then drag", "轻点，再按住拖动"), uiText("Scroll with one finger", "用一根手指滚动"), uiText("Turn pages or keep scrolling", "点按翻页，滑动滚动"), uiText("Scroll, zoom and right-click", "滚动、缩放与右键"), uiText("Use your voice shortcut", "用麦克风触发输入法")][rawValue]
     }
     var tip: String {
         switch self {
-        case .corner: return "轻点打开触控板。按住向屏幕中央横滑打开翻页，上滑切换应用。滑回原位可取消。"
-        case .pointer: return "滑动移动指针，轻点一次或两次即可单击或双击。底栏的“回车”会向当前应用发送回车键。"
-        case .drag: return "轻点一次，第二次按稳片刻后再拖动。也可长按约 0.4 秒再拖。可在通用中关闭双击按住拖移。"
-        case .scroll: return "在外侧竖条上滑动以滚动。轻点竖条后，整块触控板都能滚动。再点一次恢复指针。"
-        case .reader: return "靠手边的两个大按钮用于翻页。连续滚动区上滑看下文，下滑回看，松手即停。横滑可返回或前进。"
-        case .zoom: return "双指轻点或双指双击可打开右键菜单。双指滑动滚动，张开或捏合手指缩放。"
-        case .voice: return "先点进输入框，再按住角落的麦克风说话，松手结束。默认映射到 Fn。其他输入法可在“语音”中设置。"
+        case .corner: return uiText("Tap to open the trackpad. Swipe inward for Pages or up to switch apps. Slide back to cancel.", "轻点打开触控板。按住向屏幕中央横滑打开翻页，上滑切换应用。滑回原位可取消。")
+        case .pointer: return uiText("Slide to move the pointer. Tap once to click or twice to double-click. Return sends a keystroke to the active app.", "滑动移动指针，轻点一次或两次即可单击或双击。底栏的“回车”会向当前应用发送回车键。")
+        case .drag: return uiText("Tap once. Pause on the second tap, then drag. Or hold for 0.4 seconds and drag. You can turn off double-tap dragging in General.", "轻点一次，第二次按稳片刻后再拖动。也可长按约 0.4 秒再拖。可在通用中关闭双击按住拖移。")
+        case .scroll: return uiText("Slide along the outer strip to scroll. Tap the strip to scroll with the entire pad. Tap it again to move the pointer.", "在外侧竖条上滑动以滚动。轻点竖条后，整块触控板都能滚动。再点一次恢复指针。")
+        case .reader: return uiText("Tap a page button. In Auto Scroll, slide up to read on or down to go back. Lift to stop. Swipe sideways to navigate.", "靠手边的两个大按钮用于翻页。连续滚动区上滑看下文，下滑回看，松手即停。横滑可返回或前进。")
+        case .zoom: return uiText("Tap or double-tap with two fingers to right-click. Slide two fingers to scroll or pinch to zoom.", "双指轻点或双指双击可打开右键菜单。双指滑动滚动，张开或捏合手指缩放。")
+        case .voice: return uiText("Focus a text field, hold the mic and speak. Lift to finish. Change the default Fn shortcut under Voice.", "先点进输入框，再按住角落的麦克风说话，松手结束。默认映射到 Fn。其他输入法可在“语音”中设置。")
         }
     }
 }
@@ -62,8 +63,8 @@ struct GesturePane: View {
     let tryIt: (Lesson) -> Void
     private var detail: String {
         guard model.topic == .voice else { return model.topic.tip }
-        if !voices.visible { return "麦克风目前已隐藏。在“语音”里打开后，就能从屏幕下角触发输入法。" }
-        return "先点进输入框。" + voices.current.hint + "可在“语音”中为不同输入法设置快捷键。"
+        if !voices.visible { return uiText("The mic is hidden. Turn it on in Voice to use your input method from the corner.", "麦克风目前已隐藏。在“语音”里打开后，就能从屏幕下角触发输入法。") }
+        return uiText("Focus a text field. ", "先点进输入框。") + voices.current.hint + uiText(" Set a shortcut for each input method in Voice.", "可在“语音”中为不同输入法设置快捷键。")
     }
     var body: some View {
         HStack(spacing: 0) {
@@ -89,10 +90,10 @@ struct GesturePane: View {
                 Spacer(minLength: 6)
                 HStack {
                     if !reduceMotion && !UIOptions.testingAccessibility {
-                        Button { model.replay() } label: { Label("重播", systemImage: "arrow.counterclockwise") }
+                        Button { model.replay() } label: { Label(uiText("Replay", "重播"), systemImage: "arrow.counterclockwise") }
                     }
                     Spacer()
-                    Button(model.topic == .voice && !voices.visible ? "语音设置…" : "试一试") { tryIt(model.topic) }
+                    Button(model.topic == .voice && !voices.visible ? uiText("Voice Settings…", "语音设置…") : uiText("Try It", "试一试")) { tryIt(model.topic) }
                         .buttonStyle(.borderedProminent)
                 }.controlSize(.large)
             }
@@ -164,7 +165,7 @@ final class Illustration: NSView {
                 Ink.circle(center, 33, pressed ? .selectedContentBackgroundColor : .windowBackgroundColor, UIOptions.border)
             }
             Ink.symbol(pressed ? "mic.fill" : "mic", at: center, size: 28, color: iconColor)
-            Ink.text(voiceLabel.isEmpty ? "语音输入" : voiceLabel,
+            Ink.text(voiceLabel.isEmpty ? uiText("Voice Input", "语音输入") : voiceLabel,
                      at: CGPoint(x: c.x, y: c.y - 44), size: 13, weight: .medium)
             return
         }
@@ -172,7 +173,7 @@ final class Illustration: NSView {
             let start = CGPoint(x: c.x-sign*66, y: c.y-59)
             Ink.shadowed { Ink.circle(start, 22, .windowBackgroundColor, .separatorColor) }
             Ink.symbol("hand.tap", at: start, size: 17)
-            let labels = ["翻页","触控板","切换应用"]
+            let labels = [uiText("Pages", "翻页"),uiText("Trackpad", "触控板"),uiText("Switch Apps", "切换应用")]
             let symbols = ["book","cursorarrow","rectangle.on.rectangle"]
             for i in 0..<3 {
                 let angle = CGFloat(i)*CGFloat.pi/4
@@ -208,14 +209,14 @@ final class Illustration: NSView {
             trail(.init(x: x,y:c.y-42), .init(x:x,y:c.y+41))
         case .reader:
             let buttons = c.x - sign*66, scroll = c.x + sign*47
-            for (i, label) in ["上一页", "下一页"].enumerated() {
+            for (i, label) in [uiText("Previous", "上一页"), uiText("Next", "下一页")].enumerated() {
                 let y = c.y + (i == 0 ? 27 : -27)
                 Ink.box(CGRect(x:buttons-42,y:y-23,width:84,height:46),11,
                         i == 0 ? surface : .selectedContentBackgroundColor, UIOptions.border)
                 Ink.text(label, at: .init(x:buttons, y:y), size: 13,
                          color: i == 0 ? .labelColor : .alternateSelectedControlTextColor, weight: .medium)
             }
-            Ink.text("连续滚动", at: .init(x:scroll, y:c.y-40), size: 12)
+            Ink.text(uiText("Auto Scroll", "连续滚动"), at: .init(x:scroll, y:c.y-40), size: 12)
             trail(.init(x:scroll,y:c.y-10), .init(x:scroll,y:c.y+34))
         case .zoom:
             for d in [-1.0,1.0] {

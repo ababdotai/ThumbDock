@@ -1,4 +1,5 @@
 import AppKit
+import ThumbCore
 import SwiftUI
 import ApplicationServices
 
@@ -21,8 +22,8 @@ import ApplicationServices
         addGestureRecognizer(pan)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("ThumbDock，拖到系统设置的允许列表")
-        setAccessibilityHelp("也可使用下方的复制路径按钮。")
+        setAccessibilityLabel(uiText("ThumbDock. Drag to the list in System Settings.", "ThumbDock，拖到系统设置的允许列表"))
+        setAccessibilityHelp(uiText("You can also use Copy Path below.", "也可使用下方的复制路径按钮。"))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -73,19 +74,19 @@ private struct AccessCard: View {
         VStack(spacing: 14) {
             if guide.message == .ready {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 38)).foregroundStyle(.green)
-                Text("已允许控制其他应用").font(.headline)
+                Text(uiText("Access granted", "已允许控制其他应用")).font(.headline)
             } else if let seconds = guide.remaining {
                 Image(systemName: "arrow.clockwise.circle").font(.system(size: 37)).foregroundStyle(.tint)
-                Text("\(seconds) 秒后重启 ThumbDock").font(.headline).monospacedDigit()
-                Text("检测到权限变化，输入尚未生效。\n重启后会再次检查。")
+                Text(uiText("Restarting ThumbDock in \(seconds)s", "\(seconds) 秒后重启 ThumbDock")).font(.headline).monospacedDigit()
+                Text(uiText("Access changed. Restart to apply it.\nThumbDock will check again.", "检测到权限变化，输入尚未生效。\n重启后会再次检查。"))
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 HStack(spacing: 14) {
-                    Button("取消") { guide.cancelRestart() }.keyboardShortcut(.cancelAction)
-                    Button("立即重启") { guide.restart() }.buttonStyle(.borderedProminent)
+                    Button(uiText("Cancel", "取消")) { guide.cancelRestart() }.keyboardShortcut(.cancelAction)
+                    Button(uiText("Restart Now", "立即重启")) { guide.restart() }.buttonStyle(.borderedProminent)
                 }.controlSize(.large)
             } else if guide.message == .restarting {
                 ProgressView().controlSize(.small)
-                Text("正在重启 ThumbDock…")
+                Text(uiText("Restarting ThumbDock…", "正在重启 ThumbDock…"))
             } else {
                 Text(guide.message.text)
                     .font(.system(size: 14))
@@ -97,7 +98,7 @@ private struct AccessCard: View {
                         Image(nsImage: guide.icon).resizable().frame(width: 58, height: 58)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("ThumbDock").font(.system(size: 16, weight: .semibold))
-                            Text("按住这里拖动").foregroundStyle(.secondary)
+                            Text(uiText("Drag from here", "按住这里拖动")).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "hand.draw").font(.title2).foregroundStyle(.tint)
@@ -111,19 +112,19 @@ private struct AccessCard: View {
                 }
                 HStack {
                     if guide.appURL != nil {
-                        Button(guide.message == .copied ? "已复制路径" : "复制路径") { guide.copyPath() }
-                            .help("用允许列表的加号手动添加当前应用")
+                        Button(guide.message == .copied ? uiText("Path Copied", "已复制路径") : uiText("Copy Path", "复制路径")) { guide.copyPath() }
+                            .help(uiText("Use the plus button in the list to add this app manually.", "用允许列表的加号手动添加当前应用"))
                     }
                     Spacer()
-                    Button("打开系统设置") { guide.present() }
+                    Button(uiText("System Settings", "打开系统设置")) { guide.present() }
                         .buttonStyle(.borderedProminent)
                 }.controlSize(.large)
                 if guide.appURL != nil && guide.message != .stillDenied {
                     Button(action: guide.restart) {
-                        Text("开关已打开？重启 ThumbDock")
+                        Text(uiText("Already enabled? Restart ThumbDock", "开关已打开？重启 ThumbDock"))
                             .padding(.horizontal, 6).frame(minHeight: 40).contentShape(Rectangle())
                     }.buttonStyle(.link)
-                        .help("退出并重新打开当前版本，保留已保存的设置。")
+                        .help(uiText("Quit and reopen this copy. Your settings are saved.", "退出并重新打开当前版本，保留已保存的设置。"))
                 }
             }
         }
@@ -138,16 +139,16 @@ private struct AccessCard: View {
         case restarting, restartFailed, busy, stillDenied
         var text: String {
             switch self {
-            case .drag: return "将下方应用拖到系统设置的允许列表，\n然后打开 ThumbDock 的开关。"
-            case .dropped: return "请打开 ThumbDock 的开关。\n输入生效后，此窗口会自动关闭。"
-            case .busy: return "请先结束练习、保存语音方案或清空试用内容，再重启。"
-            case .restarting: return "正在重启 ThumbDock…"
-            case .restartFailed: return "未能重启，当前应用仍在运行。\n请从菜单栏退出后重新打开。"
-            case .stillDenied: return "已重启，输入权限仍未生效。\n请确认已为下方这份应用打开开关。"
-            case .copied: return "点列表下方的「＋」，按 ⇧⌘G，\n粘贴路径后按回车。"
-            case .manual: return "在「隐私与安全性」中打开\n「设备控制和数据访问」或「辅助功能」。"
-            case .unavailable: return "请先从 ThumbDock.app 启动应用，\n再设置辅助功能权限。"
-            case .ready: return "已允许控制其他应用"
+            case .drag: return uiText("Drag the app into the list in System Settings,\nthen turn on ThumbDock.", "将下方应用拖到系统设置的允许列表，\n然后打开 ThumbDock 的开关。")
+            case .dropped: return uiText("Turn on ThumbDock in the list.\nThis window closes when access is active.", "请打开 ThumbDock 的开关。\n输入生效后，此窗口会自动关闭。")
+            case .busy: return uiText("Finish practice, save your voice profile or clear the test field before restarting.", "请先结束练习、保存语音方案或清空试用内容，再重启。")
+            case .restarting: return uiText("Restarting ThumbDock…", "正在重启 ThumbDock…")
+            case .restartFailed: return uiText("Restart failed. ThumbDock is still running.\nQuit from the menu bar and reopen it.", "未能重启，当前应用仍在运行。\n请从菜单栏退出后重新打开。")
+            case .stillDenied: return uiText("Access is still inactive after restart.\nCheck that this copy is enabled.", "已重启，输入权限仍未生效。\n请确认已为下方这份应用打开开关。")
+            case .copied: return uiText("Click + below the list. Press ⇧⌘G,\npaste the path and press Return.", "点列表下方的「＋」，按 ⇧⌘G，\n粘贴路径后按回车。")
+            case .manual: return uiText("In Privacy & Security, open Device Control\nand Data Access or Accessibility.", "在「隐私与安全性」中打开\n「设备控制和数据访问」或「辅助功能」。")
+            case .unavailable: return uiText("Open ThumbDock.app before\nsetting up Accessibility access.", "请先从 ThumbDock.app 启动应用，\n再设置辅助功能权限。")
+            case .ready: return uiText("Access granted", "已允许控制其他应用")
             }
         }
     }
@@ -199,6 +200,12 @@ private struct AccessCard: View {
         if !testing { positionBesideSettings() }
     }
 
+    func reloadLanguage() {
+        guard let window else { return }
+        window.title = uiText("Accessibility Access", "辅助功能权限")
+        window.contentView = NSHostingView(rootView: AccessCard(guide: self))
+    }
+
     private func showWindow() {
         dismiss?.cancel()
         stopPositioning()
@@ -208,7 +215,7 @@ private struct AccessCard: View {
             let content = NSHostingView(rootView: AccessCard(guide: self))
             panel = NSPanel(contentRect: NSRect(origin: .zero, size: content.fittingSize),
                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-            panel.title = "辅助功能权限"
+            panel.title = uiText("Accessibility Access", "辅助功能权限")
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.isFloatingPanel = true

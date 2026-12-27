@@ -80,8 +80,11 @@ import ThumbCore
         field.usesSingleLineMode = true
         field.isAutomaticTextCompletionEnabled = false
         field.font = .systemFont(ofSize: 13)
-        field.setAccessibilityLabel("语音试用输入框")
+        reloadLanguage()
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+    func reloadLanguage() {
+        field.setAccessibilityLabel(uiText("Voice test field", "语音试用输入框"))
     }
     func controlTextDidChange(_ obj: Notification) {
         let now = (field.currentEditor()?.string ?? field.stringValue).isEmpty
@@ -102,7 +105,7 @@ private struct TrialField: NSViewRepresentable {
     let hold: Bool
     func makeNSView(context: Context) -> NSTextField { trial.field }
     func updateNSView(_ view: NSTextField, context: Context) {
-        view.placeholderString = hold ? "点这里，再按住下角的麦克风试说" : "点这里，再轻点下角的麦克风试说"
+        view.placeholderString = hold ? uiText("Click here, then hold the corner mic to speak", "点这里，再按住下角的麦克风试说") : uiText("Click here, then tap the corner mic to speak", "点这里，再轻点下角的麦克风试说")
     }
 }
 private struct TrialRow: View {
@@ -111,7 +114,7 @@ private struct TrialRow: View {
     var body: some View {
         HStack(spacing: 10) {
             TrialField(trial: trial, hold: hold).frame(maxWidth: .infinity, minHeight: 23)
-            Button("清空") { trial.clear() }.disabled(trial.empty)
+            Button(uiText("Clear", "清空")) { trial.clear() }.disabled(trial.empty)
         }.padding(.vertical, 2)
     }
 }
@@ -124,30 +127,30 @@ struct VoicePane: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Toggle("在屏幕下角显示麦克风",
+                    Toggle(uiText("Show the corner mic", "在屏幕下角显示麦克风"),
                            isOn: Binding(get: { voices.visible }, set: { voices.visible = $0 }))
                         .toggleStyle(.switch)
                 } footer: {
-                    Text("先点进输入框，再操作麦克风。录音和转写由输入法处理。")
+                    Text(uiText("Focus a text field first. Your input method handles recording and transcription.", "先点进输入框，再操作麦克风。录音和转写由输入法处理。"))
                 }
                 Section {
                     HStack {
-                        Picker("快捷键方案", selection: Binding(get: { voices.current.id }, set: { voices.select($0) })) {
+                        Picker(uiText("Shortcut profile", "快捷键方案"), selection: Binding(get: { voices.current.id }, set: { voices.select($0) })) {
                             ForEach(voices.profiles) { p in Text(p.label).tag(p.id) }
                         }
                         Button {
                             voices.edit = VoiceDraft(VoiceProfile(name: "", chord: .fn, trigger: .hold))
                         } label: { Image(systemName: "plus").frame(width: 18, height: 17) }
-                        .accessibilityLabel("添加方案").help("添加方案")
+                        .accessibilityLabel(uiText("Add Profile", "添加方案")).help(uiText("Add Profile", "添加方案"))
                         Button { voices.confirmDelete = true } label: { Image(systemName: "minus").frame(width: 18, height: 17) }
                             .disabled(voices.profiles.count < 2)
-                            .accessibilityLabel("移除当前方案").help("移除当前方案")
+                            .accessibilityLabel(uiText("Remove Current Profile", "移除当前方案")).help(uiText("Remove Current Profile", "移除当前方案"))
                     }
-                    LabeledContent("快捷键") {
+                    LabeledContent(uiText("Shortcut", "快捷键")) {
                         Text(voices.current.chord.label).fontWeight(.medium)
-                        Button("编辑…") { voices.edit = VoiceDraft(voices.current) }
+                        Button(uiText("Edit…", "编辑…")) { voices.edit = VoiceDraft(voices.current) }
                     }
-                    Picker("发送方式", selection: Binding(get: { voices.current.trigger }, set: { trigger in
+                    Picker(uiText("Trigger", "发送方式"), selection: Binding(get: { voices.current.trigger }, set: { trigger in
                         var current = voices.current
                         current.trigger = trigger
                         voices.save(current)
@@ -155,22 +158,22 @@ struct VoicePane: View {
                         ForEach(VoiceTrigger.allCases, id: \.rawValue) { action in Text(action.description).tag(action) }
                     }.pickerStyle(.segmented)
                 } footer: {
-                    Text(voices.current.hint + "请确保与输入法的设置一致。")
+                    Text(voices.current.hint + uiText(" Match your input method’s settings.", "请确保与输入法的设置一致。"))
                 }
                 Section {
                     TrialRow(trial: voices.trial, hold: voices.current.trigger == .hold)
                 } header: {
-                    Text("试用输入法")
+                    Text(uiText("Test Voice Input", "试用输入法"))
                 } footer: {
-                    Text("离开本页会清空文字。若 Fn 无效，可在两边改用同一组组合键。")
+                    Text(uiText("Leaving this tab clears the field. If Fn fails, try the same key combination in both apps.", "离开本页会清空文字。若 Fn 无效，可在两边改用同一组组合键。"))
                 }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             HStack {
-                Text("模拟时只显示按键状态，不会录音。").font(.callout).foregroundStyle(.secondary)
+                Text(uiText("Practice shows keystrokes without recording.", "模拟时只显示按键状态，不会录音。")).font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button("模拟按键", action: tryIt).controlSize(.large).disabled(!voices.visible)
+                Button(uiText("Simulate Keys", "模拟按键"), action: tryIt).controlSize(.large).disabled(!voices.visible)
             }
             .padding(.horizontal, 19)
             .padding(.bottom, 16)
@@ -182,10 +185,10 @@ struct VoicePane: View {
                 voices.edit = nil
             }
         }
-        .alert("移除“\(voices.current.label)”？", isPresented: $voices.confirmDelete) {
-            Button("取消", role: .cancel) {}
-            Button("移除", role: .destructive) { voices.removeCurrent() }
-        } message: { Text("仅移除 ThumbDock 中的快捷键方案。") }
+        .alert(uiText("Remove “\(voices.current.label)”?", "移除“\(voices.current.label)”？"), isPresented: $voices.confirmDelete) {
+            Button(uiText("Cancel", "取消"), role: .cancel) {}
+            Button(uiText("Remove", "移除"), role: .destructive) { voices.removeCurrent() }
+        } message: { Text(uiText("This only removes the ThumbDock shortcut profile.", "仅移除 ThumbDock 中的快捷键方案。")) }
     }
 }
 
@@ -193,7 +196,19 @@ struct VoicePane: View {
 /// trigger dictation while choosing a key.
 final class VoiceDraft: ObservableObject, Identifiable {
     @Published var profile: VoiceProfile
-    init(_ profile: VoiceProfile) { self.profile = profile }
+    private let original: VoiceProfile
+    init(_ profile: VoiceProfile) {
+        original = profile
+        self.profile = profile
+        if !profile.name.isEmpty { self.profile.name = profile.label }
+    }
+
+    var result: VoiceProfile {
+        var value = profile
+        let name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        value.name = name == original.label ? original.name : String(name.prefix(28))
+        return value
+    }
 }
 
 struct VoiceEditor: View {
@@ -209,41 +224,44 @@ struct VoiceEditor: View {
             else { profile.chord.modifiers.removeAll { $0 == mod } }
         })
         return Toggle(isOn: binding) {
-            Text(mod.title).font(.system(size: 15, weight: .medium)).frame(width: 42, height: 24)
+            Text(mod.title)
+                .font(.system(size: 15, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: 42, height: 24)
         }
         .toggleStyle(.button)
         .help(name).accessibilityLabel(name)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("语音快捷键").font(.title3).fontWeight(.semibold)
-            TextField("方案名称", text: $draft.profile.name, prompt: Text("输入法或语音工具名称"))
+            Text(uiText("Voice Shortcut", "语音快捷键")).font(.title3).fontWeight(.semibold)
+            TextField(uiText("Profile name", "方案名称"), text: $draft.profile.name, prompt: Text(uiText("Input method or voice tool", "输入法或语音工具名称")))
                 .textFieldStyle(.roundedBorder).controlSize(.large)
             VStack(alignment: .leading, spacing: 8) {
-                Text("修饰键").fontWeight(.medium)
+                Text(uiText("Modifiers", "修饰键")).fontWeight(.medium)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
                         modifier(.fn, name: "Fn")
-                        modifier(.control, name: "左 Control")
-                        modifier(.option, name: "左 Option")
-                        modifier(.shift, name: "左 Shift")
-                        modifier(.command, name: "左 Command")
+                        modifier(.control, name: uiText("Left Control", "左 Control"))
+                        modifier(.option, name: uiText("Left Option", "左 Option"))
+                        modifier(.shift, name: uiText("Left Shift", "左 Shift"))
+                        modifier(.command, name: uiText("Left Command", "左 Command"))
                     }
                     GridRow {
                         Color.clear.frame(width: 1, height: 1)
-                        modifier(.rightControl, name: "右 Control")
-                        modifier(.rightOption, name: "右 Option")
-                        modifier(.rightShift, name: "右 Shift")
-                        modifier(.rightCommand, name: "右 Command")
+                        modifier(.rightControl, name: uiText("Right Control", "右 Control"))
+                        modifier(.rightOption, name: uiText("Right Option", "右 Option"))
+                        modifier(.rightShift, name: uiText("Right Shift", "右 Shift"))
+                        modifier(.rightCommand, name: uiText("Right Command", "右 Command"))
                     }
                 }
-                Text("可多选。再点一次取消选择。").font(.callout).foregroundStyle(.secondary)
+                Text(uiText("Select one or more. Click again to deselect.", "可多选。再点一次取消选择。")).font(.callout).foregroundStyle(.secondary)
             }
             HStack {
-                Text("其他按键")
+                Text(uiText("Extra key", "其他按键"))
                 Spacer()
-                Menu(profile.chord.key.flatMap { VoiceChord.keyName($0) } ?? "无") {
-                    Button("无") { profile.chord.key = nil }
+                Menu(profile.chord.key.flatMap { VoiceChord.keyName($0) } ?? uiText("None", "无")) {
+                    Button(uiText("None", "无")) { profile.chord.key = nil }
                     Divider()
                     ForEach(VoiceChord.keys.indices, id: \.self) { index in
                         let section = VoiceChord.keys[index]
@@ -253,23 +271,22 @@ struct VoiceEditor: View {
                             }
                         }
                     }
-                }.controlSize(.large).accessibilityLabel("其他按键")
+                }.controlSize(.large).accessibilityLabel(uiText("Extra key", "其他按键"))
             }
             HStack {
-                Text("发送方式")
+                Text(uiText("Trigger", "发送方式"))
                 Spacer()
-                Picker("发送方式", selection: $draft.profile.trigger) {
+                Picker(uiText("Trigger", "发送方式"), selection: $draft.profile.trigger) {
                     ForEach(VoiceTrigger.allCases, id: \.rawValue) { action in Text(action.description).tag(action) }
                 }.labelsHidden().pickerStyle(.segmented)
             }
-            Text(profile.chord.valid ? profile.hint : "请选择修饰键或功能键，以免直接输入文字。")
+            Text(profile.chord.valid ? profile.hint : uiText("Choose a modifier or function key to avoid typing a character.", "请选择修饰键或功能键，以免直接输入文字。"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("取消") { finish(nil) }.keyboardShortcut(.cancelAction)
-                Button("存储") {
-                    profile.name = String(profile.label.prefix(28))
-                    finish(profile)
+                Button(uiText("Cancel", "取消")) { finish(nil) }.keyboardShortcut(.cancelAction)
+                Button(uiText("Save", "存储")) {
+                    finish(draft.result)
                 }.disabled(!profile.chord.valid).keyboardShortcut(.defaultAction)
             }.controlSize(.large)
         }

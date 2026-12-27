@@ -23,7 +23,7 @@ struct VoiceTests {
         #expect(releases.first?.modifiers == [.rightControl, .rightOption])
         #expect(releases[1].flags == .maskControl)
         #expect(releases[2].flags == [])
-        #expect(chord.label == "右⌃ 右⌥ 空格")
+        #expect(chord.label == uiText("Right ⌃ Right ⌥ Space", "右⌃ 右⌥ 空格"))
     }
     @Test func modifiersOnlyAndBothSides() {
         let both = VoiceChord([.option, .rightOption])

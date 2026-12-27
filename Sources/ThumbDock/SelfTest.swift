@@ -427,6 +427,32 @@ extension App {
         try checkContextMenu()
         try checkTransparency()
         try checkPrimaryButtons()
+        let priorLanguage = language
+        let savedChoice = InterfaceLanguage.preference()
+        let originalProfiles = voices.profiles
+        let originalID = voices.current.id
+        guide.show(.general)
+        let originalWindow = guide.window
+        expand(dock, .reader)
+        for choice in [InterfaceLanguage.english, .chinese, .english, priorLanguage] {
+            guide.onLanguage(choice)
+            try await drain(0.08)
+            let chinese = choice.resolved() == .chinese
+            let expected = chinese ? "翻页" : "Pages"
+            let tabs = guide.window?.contentViewController as? NSTabViewController
+            menuNeedsUpdate(menu)
+            try check(language == choice && guide.window === originalWindow && tabs?.tabViewItems.first?.label == (chinese ? "通用" : "General") &&
+                      menu.items.contains { $0.title == expected } && dock.mode == .reader &&
+                      docks.allSatisfy { $0.surface.segments.label(forSegment: 1) == expected },
+                      "live language change preserves window and panel mode, updates both sides and menu (\(choice))")
+            try check(VoiceChord.keyName(49) == (chinese ? "空格" : "Space") &&
+                      voices.profiles == originalProfiles && voices.current.id == originalID &&
+                      VoiceDraft(voices.current).result == voices.current && !output.held && voiceOutput.held == nil,
+                      "localized keys, intact voice settings, no held input")
+        }
+        try check(savedChoice == InterfaceLanguage.preference(), "language test leaves user preference untouched")
+        guide.close()
+        dock.show(.collapse)
         print("All window and event checks passed")
     }
 
@@ -687,11 +713,11 @@ extension App {
             guard let index = menu.items.firstIndex(where: { $0.title == title }) else { throw failure }
             menu.performActionForItem(at: index)
         }
-        try choose("隐藏悬浮按钮")
+        try choose(uiText("Hide Floating Controls", "隐藏悬浮按钮"))
         guard docks.allSatisfy({ !$0.panel.isVisible }) else { throw failure }
-        try choose("显示悬浮按钮")
+        try choose(uiText("Show Floating Controls", "显示悬浮按钮"))
         guard dock.panel.isVisible, dock.panel.frame == edge else { throw failure }
-        try choose("移回屏幕下角")
+        try choose(uiText("Reset to Corners", "移回屏幕下角"))
         guard dock.panel.frame == initial, log.events.isEmpty else { throw failure }
         print("PASS", side, "edge fan, display resizing, hide/show and menu recovery")
         print("PASS", side, "move entry and panel, cancel drag, swap, hide, restore, focus and input isolation")
@@ -766,7 +792,7 @@ extension App {
             panel.window?.close()
         }
         app.menuNeedsUpdate(menu)
-        try check(menu.items.first?.title == "需要辅助功能权限…" && menu.items.first?.image != nil
+        try check(menu.items.first?.title == uiText("Set Up Accessibility…", "需要辅助功能权限…") && menu.items.first?.image != nil
                   && panel.window == nil && opened.isEmpty, "permission item first, no prompt on menu open")
         menu.performActionForItem(at: 0)
         try await Task.sleep(nanoseconds: 110_000_000)
@@ -877,7 +903,7 @@ extension App {
         }
         allowed = true
         app.menuNeedsUpdate(menu)
-        try check(panel.message == .ready && !menu.items.contains { $0.title.contains("权限") },
+        try check(panel.message == .ready && !menu.items.contains { $0.title.contains(uiText("Accessibility", "权限")) },
                   "real preflight state, not drag completion, controls menu visibility")
         app.guide.onPermission()
         try check(opened.count == beforeResult, "a stale permission action cannot open Settings after grant")
@@ -890,7 +916,7 @@ extension App {
         try check(panel.window == nil && log.events.isEmpty, "guide closes after success without posting any input")
         allowed = false
         app.menuNeedsUpdate(menu)
-        try check(menu.items.first?.title == "需要辅助功能权限…" && panel.window == nil,
+        try check(menu.items.first?.title == uiText("Set Up Accessibility…", "需要辅助功能权限…") && panel.window == nil,
                   "revocation restores menu entry without reopening guide")
     }
 

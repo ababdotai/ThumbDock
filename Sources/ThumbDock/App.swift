@@ -25,6 +25,7 @@ import ThumbCore
     private var lastSide: Side = .right
     private let testing: Bool
     private var configured = false
+    private(set) var language = InterfaceLanguage.preference()
     private let defaults = UserDefaults.standard
     private var showSides: Int { testing ? 0 : DockLimits.sides(defaults.integer(forKey: "sides")) }
     var preferred: CornerDock {
@@ -75,6 +76,9 @@ import ThumbCore
             self?.permissions.permissionChanged()
             self?.updateMenuStatus()
         }
+        guide.onLanguage = { [weak self] choice in
+            DispatchQueue.main.async { self?.selectLanguage(choice) }
+        }
         guide.onCustomize = { [weak self] in self?.customizeButtons() }
         layout.onChange = { [weak self] in
             guard let self else { return }
@@ -102,6 +106,8 @@ import ThumbCore
                     }
                 }
             }
+            NotificationCenter.default.addObserver(self, selector: #selector(localeChanged),
+                name: NSLocale.currentLocaleDidChangeNotification, object: nil)
             access.start()
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             self.item = item
@@ -194,7 +200,30 @@ import ThumbCore
         docks.filter { $0.panel.isVisible }.forEach { $0.place() }
     }
     func applicationDidBecomeActive(_ notification: Notification) {
-        if configured && !testing { access.refresh() }
+        if configured && !testing {
+            localeChanged()
+            access.refresh()
+        }
+    }
+    @objc private func localeChanged() {
+        guard language == .system, language.resolved() != InterfaceLanguage.current,
+              !inPractice, voices.edit == nil, !voices.confirmDelete, voices.trial.empty else { return }
+        selectLanguage(.system)
+    }
+
+    func selectLanguage(_ choice: InterfaceLanguage) {
+        language = choice
+        guard choice.resolved() != InterfaceLanguage.current else { return }
+        cancelAll()
+        choice.activate()
+        for dock in docks {
+            dock.surface.reloadLanguage()
+            dock.fan.refreshAppearance()
+        }
+        guide.reloadLanguage()
+        permissions.reloadLanguage()
+        applyVoiceSettings()
+        updateMenuStatus()
     }
     func applicationWillTerminate(_ notification: Notification) {
         access.stop()
@@ -396,11 +425,12 @@ import ThumbCore
         permissions.present()
     }
     private func updateMenuStatus() {
-        let label = access.state.post ? "ThumbDock · 单手触控" : "ThumbDock · 需要辅助功能权限"
+        let label = access.state.post ? uiText("ThumbDock · One-handed controls", "ThumbDock · 单手触控") : uiText("ThumbDock · Accessibility access needed", "ThumbDock · 需要辅助功能权限")
         item?.button?.toolTip = label
         item?.button?.setAccessibilityLabel(label)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if !testing { localeChanged() }
         cancelAll()
         menu.removeAllItems()
         func add(_ title: String, _ selector: Selector?, _ icon: String, key: String = "") {
@@ -410,26 +440,26 @@ import ThumbCore
             menu.addItem(entry)
         }
         if !access.refresh() {
-            add("需要辅助功能权限…", #selector(showPermissionGuide), "exclamationmark.triangle.fill")
+            add(uiText("Set Up Accessibility…", "需要辅助功能权限…"), #selector(showPermissionGuide), "exclamationmark.triangle.fill")
             menu.addItem(.separator())
         }
         if !paused {
-            add("触控板", #selector(openPad), "cursorarrow")
+            add(uiText("Trackpad", "触控板"), #selector(openPad), "cursorarrow")
             add(Tool.reader.label.1, #selector(openReader), Tool.reader.label.0)
             if docks.contains(where: { $0.mode != .collapse && $0.panel.isVisible }) {
-                add("收起面板", #selector(collapse), "chevron.down")
+                add(uiText("Collapse Panel", "收起面板"), #selector(collapse), "chevron.down")
             }
         }
         if !inPractice {
             if !paused {
                 let editing = docks.contains { $0.surface.editingButtons }
-                add(editing ? "完成按钮编辑" : "自定义按钮…", #selector(customizeButtons), "slider.horizontal.3")
-                if layout.hasPositions { add("移回屏幕下角", #selector(resetPositions), "arrow.uturn.backward") }
+                add(editing ? uiText("Done Editing", "完成按钮编辑") : uiText("Customize Buttons…", "自定义按钮…"), #selector(customizeButtons), "slider.horizontal.3")
+                if layout.hasPositions { add(uiText("Reset to Corners", "移回屏幕下角"), #selector(resetPositions), "arrow.uturn.backward") }
             }
-            add(paused ? "显示悬浮按钮" : "隐藏悬浮按钮", #selector(togglePause), paused ? "eye" : "eye.slash")
+            add(paused ? uiText("Show Floating Controls", "显示悬浮按钮") : uiText("Hide Floating Controls", "隐藏悬浮按钮"), #selector(togglePause), paused ? "eye" : "eye.slash")
         }
         menu.addItem(.separator())
-        let voiceEntry = NSMenuItem(title: "语音输入", action: nil, keyEquivalent: "")
+        let voiceEntry = NSMenuItem(title: uiText("Voice Input", "语音输入"), action: nil, keyEquivalent: "")
         voiceEntry.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)
         let submenu = NSMenu()
         for profile in voices.profiles {
@@ -441,15 +471,15 @@ import ThumbCore
             submenu.addItem(entry)
         }
         submenu.addItem(.separator())
-        let edit = NSMenuItem(title: "语音设置…", action: #selector(openVoice), keyEquivalent: "")
+        let edit = NSMenuItem(title: uiText("Voice Settings…", "语音设置…"), action: #selector(openVoice), keyEquivalent: "")
         edit.target = self
         submenu.addItem(edit)
         voiceEntry.submenu = submenu
         menu.addItem(voiceEntry)
-        add(inPractice ? "结束练习" : "练习手势", #selector(togglePractice), "cursorarrow.click")
-        add("手势演示", #selector(openLessons), "hand.tap")
-        add("设置…", #selector(showGuide), "gearshape", key: ",")
+        add(inPractice ? uiText("End Practice", "结束练习") : uiText("Practice Gestures", "练习手势"), #selector(togglePractice), "cursorarrow.click")
+        add(uiText("Gesture Guide", "手势演示"), #selector(openLessons), "hand.tap")
+        add(uiText("Settings…", "设置…"), #selector(showGuide), "gearshape", key: ",")
         menu.addItem(.separator())
-        add("退出 ThumbDock", #selector(quit), "power", key: "q")
+        add(uiText("Quit ThumbDock", "退出 ThumbDock"), #selector(quit), "power", key: "q")
     }
 }

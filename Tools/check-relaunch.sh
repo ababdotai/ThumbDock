@@ -14,7 +14,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-swiftc -target "$(uname -m)-apple-macosx27.0" -parse-as-library -module-cache-path "$PWD/.build/local-window-check/ModuleCache" \
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/local-window-check/ModuleCache"
+target="$(uname -m)-apple-macosx27.0"
+swiftc -target "$target" -parse-as-library -emit-object -emit-module -module-name ThumbCore \
+  -emit-module-path "$dir/ThumbCore.swiftmodule" Sources/ThumbCore/InterfaceLanguage.swift -o "$dir/ThumbCore.o"
+swiftc -target "$target" -parse-as-library -I "$dir" "$dir/ThumbCore.o" \
   Sources/ThumbDock/{Access,Appearance,PermissionGuide,PermissionRelaunch}.swift Tools/RelaunchCheck.swift \
   -o "$app/Contents/MacOS/RestartCheck"
 codesign --force --sign - --timestamp=none "$app"

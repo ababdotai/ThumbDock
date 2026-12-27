@@ -31,10 +31,14 @@ enum Ink {
         box(.init(x: p.x-r, y: p.y-r, width: r*2, height: r*2), r, fill, stroke, width: width)
     }
     static func text(_ string: String, at p: CGPoint, size: CGFloat = NSFont.systemFontSize,
-                     color: NSColor = .labelColor, weight: NSFont.Weight = .regular) {
+                     color: NSColor = .labelColor, weight: NSFont.Weight = .regular, maxWidth: CGFloat? = nil) {
         let font = NSFont.systemFont(ofSize: size, weight: weight)
-        let a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        let sz = string.size(withAttributes: a)
+        var a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        var sz = string.size(withAttributes: a)
+        if let maxWidth, maxWidth > 0, sz.width > maxWidth {
+            a[.font] = NSFont.systemFont(ofSize: size * maxWidth / sz.width, weight: weight)
+            sz = string.size(withAttributes: a)
+        }
         string.draw(at: .init(x: round(p.x - sz.width/2), y: round(p.y - sz.height/2)), withAttributes: a)
     }
     static func icon(_ name: String, _ size: CGFloat, weight: NSFont.Weight = .medium,

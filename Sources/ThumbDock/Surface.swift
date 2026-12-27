@@ -8,29 +8,29 @@ enum Tool: String, CaseIterable, Codable {
 
     var label: (String, String) {
         switch self {
-        case .collapse: return ("chevron.down", "收起")
-        case .pad: return ("cursorarrow", "触控板")
-        case .reader: return ("book", "翻页")
-        case .more: return ("square.grid.2x2", "工具")
-        case .back: return ("chevron.left", "返回")
-        case .forward: return ("chevron.right", "前进")
-        case .zoomOut: return ("minus.magnifyingglass", "缩小")
-        case .zoomIn: return ("plus.magnifyingglass", "放大")
-        case .rightClick: return ("computermouse", "右键")
-        case .enter: return ("return", "回车")
-        case .pageUp: return ("chevron.up", "上一页")
-        case .pageDown: return ("chevron.down", "下一页")
-        case .top: return ("arrow.up.to.line", "顶部")
-        case .bottom: return ("arrow.down.to.line", "底部")
-        case .leftSpace: return ("arrow.left.to.line", "左侧桌面")
-        case .rightSpace: return ("arrow.right.to.line", "右侧桌面")
-        case .mission: return ("rectangle.3.group", "调度中心")
-        case .lastApp: return ("rectangle.on.rectangle", "切换应用")
-        case .prevTab: return ("chevron.backward.square", "上一标签")
-        case .nextTab: return ("chevron.forward.square", "下一标签")
-        case .settings: return ("gearshape", "设置")
-        case .precision: return ("scope", "精细定位")
-        case .swap: return ("arrow.left.arrow.right", "移到对侧")
+        case .collapse: return ("chevron.down", uiText("Collapse", "收起"))
+        case .pad: return ("cursorarrow", uiText("Trackpad", "触控板"))
+        case .reader: return ("book", uiText("Pages", "翻页"))
+        case .more: return ("square.grid.2x2", uiText("Tools", "工具"))
+        case .back: return ("chevron.left", uiText("Back", "返回"))
+        case .forward: return ("chevron.right", uiText("Forward", "前进"))
+        case .zoomOut: return ("minus.magnifyingglass", uiText("Zoom Out", "缩小"))
+        case .zoomIn: return ("plus.magnifyingglass", uiText("Zoom In", "放大"))
+        case .rightClick: return ("computermouse", uiText("Right Click", "右键"))
+        case .enter: return ("return", uiText("Return", "回车"))
+        case .pageUp: return ("chevron.up", uiText("Previous", "上一页"))
+        case .pageDown: return ("chevron.down", uiText("Next", "下一页"))
+        case .top: return ("arrow.up.to.line", uiText("Top", "顶部"))
+        case .bottom: return ("arrow.down.to.line", uiText("Bottom", "底部"))
+        case .leftSpace: return ("arrow.left.to.line", uiText("Space Left", "左侧桌面"))
+        case .rightSpace: return ("arrow.right.to.line", uiText("Space Right", "右侧桌面"))
+        case .mission: return ("rectangle.3.group", uiText("Mission Control", "调度中心"))
+        case .lastApp: return ("rectangle.on.rectangle", uiText("Switch Apps", "切换应用"))
+        case .prevTab: return ("chevron.backward.square", uiText("Previous Tab", "上一标签"))
+        case .nextTab: return ("chevron.forward.square", uiText("Next Tab", "下一标签"))
+        case .settings: return ("gearshape", uiText("Settings", "设置"))
+        case .precision: return ("scope", uiText("Precision", "精细定位"))
+        case .swap: return ("arrow.left.arrow.right", uiText("Swap Sides", "移到对侧"))
         }
     }
 }
@@ -93,13 +93,22 @@ private final class PanelButton: NSButton {
             Ink.symbol(tool.label.0, at: .init(x: center.x - 29 * scale, y: center.y),
                        size: 15 * scale, color: fg, weight: .semibold)
             Ink.text(tool.label.1, at: .init(x: center.x + 11 * scale, y: center.y),
-                     size: max(14, 15 * scale), color: fg, weight: .semibold)
+                     size: max(14, 15 * scale), color: fg, weight: .semibold, maxWidth: 54 * scale)
         } else {
             let up: CGFloat = isFlipped ? -1 : 1
             Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up * 10 * scale),
                        size: 15 * scale, color: fg)
             Ink.text(tool.label.1, at: .init(x: center.x, y: center.y - up * 11 * scale),
                      size: max(12, 12 * scale), color: fg, weight: .medium)
+        }
+    }
+    private func drawFooterLabel(_ color: NSColor, weight: NSFont.Weight) {
+        if tool == .rightClick && InterfaceLanguage.current == .english {
+            let line = (isFlipped ? 6.2 : -6.2) * scale
+            Ink.text("Right", at: .init(x: bounds.midX, y: bounds.midY - line), size: 11.5 * scale, color: color, weight: weight)
+            Ink.text("Click", at: .init(x: bounds.midX, y: bounds.midY + line), size: 11.5 * scale, color: color, weight: weight)
+        } else {
+            Ink.text(title, at: bounds.center, size: max(12, 13 * scale), color: color, weight: weight, maxWidth: bounds.width - 15 * scale)
         }
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -112,7 +121,7 @@ private final class PanelButton: NSButton {
             let y = isFlipped ? -1.0 : 1.0
             Ink.symbol(excluded ? "eye.slash" : tool.label.0, at: .init(x: frame.midX, y: frame.midY+y*8),
                        size: 14, color: fg)
-            Ink.text(tool.label.1, at: .init(x: frame.midX, y: frame.midY-y*9), size: 11.5, color: fg)
+            Ink.text(tool.label.1, at: .init(x: frame.midX, y: frame.midY-y*9), size: 11.5, color: fg, maxWidth: frame.width - 4)
             return
         }
         if paging { drawPagingButton(); return }
@@ -129,7 +138,7 @@ private final class PanelButton: NSButton {
                 if title.isEmpty {
                     Ink.symbol(tool.label.0, at: bounds.center, size: 15*scale, color: fg, weight: .semibold)
                 } else {
-                    Ink.text(title, at: bounds.center, size: max(12, 13*scale), color: fg, weight: .semibold)
+                    drawFooterLabel(fg, weight: .semibold)
                 }
                 return
             }
@@ -137,6 +146,10 @@ private final class PanelButton: NSButton {
             let color: NSColor = .labelColor
             Ink.box(bounds.insetBy(dx: 3, dy: 5), 11,
                     color.withAlphaComponent(isHighlighted ? 0.16 : selected ? 0.12 : 0.065))
+        }
+        if !tile && !title.isEmpty && InterfaceLanguage.current == .english {
+            drawFooterLabel(.labelColor, weight: .medium)
+            return
         }
         guard tile else { super.draw(dirtyRect); return }
         // NSButton's imageAbove places its image against the top edge of a
@@ -146,7 +159,7 @@ private final class PanelButton: NSButton {
         let up: CGFloat = isFlipped ? -1 : 1
         Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10*scale), size: 18*scale, color: tint)
         Ink.text(title, at: .init(x: center.x, y: center.y - up*14*scale), size: max(12,12*scale),
-                 color: tint, weight: primary ? .semibold : selected ? .medium : .regular)
+                 color: tint, weight: primary ? .semibold : selected ? .medium : .regular, maxWidth: bounds.width - 8)
     }
 }
 
@@ -206,7 +219,7 @@ final class Surface: NSView {
         set { microphone.onPress = newValue }
     }
     func voiceLabel(_ profile: VoiceProfile) {
-        microphone.setAccessibilityLabel("语音输入，" + profile.label)
+        microphone.setAccessibilityLabel(uiText("Voice input, ", "语音输入，") + profile.label)
         microphone.setAccessibilityHelp(profile.hint)
         microphone.toolTip = profile.label + " · " + profile.hint
     }
@@ -325,8 +338,7 @@ final class Surface: NSView {
         hint.font = .systemFont(ofSize: 12, weight: .medium)
         material.body.addSubview(hint)
         material.body.addSubview(handle)
-        handle.toolTip = "轻点打开触控板，滑动选择快捷操作。长按至出现移动图标后拖动入口。"
-        field.toolTip = "侧边竖条可滚动，轻点竖条可切换全板滚动"
+        field.toolTip = uiText("Slide on the strip to scroll. Tap to scroll with the full pad.", "侧边竖条可滚动，轻点竖条可切换全板滚动")
         material.body.addSubview(microphone)
         micDivider.boxType = .separator
         material.body.addSubview(micDivider)
@@ -340,8 +352,6 @@ final class Surface: NSView {
         segments.role = .tabs
         segments.target = self
         segments.action = #selector(selectMode)
-        segments.setAccessibilityLabel("操作模式")
-        for (idx, tab) in Self.tabs.enumerated() { segments.setToolTip(tab.label.1, forSegment: idx) }
         material.body.addSubview(segments)
         for _ in 0..<2 {
             let line = NSBox()
@@ -353,7 +363,21 @@ final class Surface: NSView {
         capture.captures = { [weak self] point in self?.control(at: point) == nil }
         capture.attach(to: self)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(side == .left ? "左侧入口" : "右侧入口")
+        reloadLanguage()
+    }
+    func reloadLanguage() {
+        controls.values.forEach { $0.removeFromSuperview() }
+        controls.removeAll()
+        handle.toolTip = uiText("Tap for the trackpad or swipe for other tools. Hold until the move icon appears, then drag to reposition.", "轻点打开触控板，滑动选择快捷操作。长按至出现移动图标后拖动入口。")
+        segments.setAccessibilityLabel(uiText("Panel mode", "操作模式"))
+        handle.setAccessibilityLabel(uiText("Open Trackpad", "打开触控板"))
+        handle.setAccessibilityHelp(uiText("Swipe for other tools. Hold and drag to move.", "滑动选择快捷操作。长按后拖动入口。"))
+        microphone.setAccessibilityValue(microphone.active ? uiText("Pressed", "已按下") : uiText("Released", "已松开"))
+        for (idx, tab) in Self.tabs.enumerated() {
+            segments.setLabel(tab.label.1, forSegment: idx)
+            segments.setToolTip(tab.label.1, forSegment: idx)
+        }
+        setAccessibilityLabel(side == .left ? uiText("Left corner", "左侧入口") : uiText("Right corner", "右侧入口"))
         configure()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -421,13 +445,13 @@ final class Surface: NSView {
         microphone.isHidden = !showsMic
         let empty = mode == .more && items(.tools).isEmpty
         hint.isHidden = !editingButtons && !empty
-        hint.stringValue = empty ? "在菜单栏「自定义按钮…」中恢复按钮" : "拖动换位 · 轻点隐藏或显示 · 点 ✓ 完成"
+        hint.stringValue = empty ? uiText("Restore buttons in Customize Buttons…", "在菜单栏「自定义按钮…」中恢复按钮") : uiText("Drag to move · Tap to hide or show · ✓ Done", "拖动换位 · 轻点隐藏或显示 · 点 ✓ 完成")
         hint.frame = CGRect(x: 0, y: empty ? topY / 2 - 12 : contentTop, width: expandedSize.width, height: 24)
         micDivider.isHidden = !compact || !voiceVisible
         segments.isHidden = compact
         segments.selectedSegment = Self.tabs.firstIndex(of: mode) ?? 0
         field.isHidden = compact || mode == .more
-        segments.font = .systemFont(ofSize: max(12, 13*scale))
+        segments.font = .systemFont(ofSize: InterfaceLanguage.current == .english ? 12 * scale : max(12, 13*scale))
         material.radius = (compact ? 22 : 24) * scale
         material.interactive = compact
         let visible = buttons.filter { !Self.tabs.contains($0.0) }
@@ -460,13 +484,13 @@ final class Surface: NSView {
             if tool == .collapse {
                 let symbol = editingButtons ? "checkmark.circle.fill" : tool.label.0
                 button.image = Ink.icon(symbol, (editingButtons ? 21 : 15) * scale)
-                button.toolTip = editingButtons ? "完成编辑" : "轻点收起，拖动可移动面板"
-                button.setAccessibilityLabel(editingButtons ? "完成编辑" : "收起")
+                button.toolTip = editingButtons ? uiText("Done Editing", "完成编辑") : uiText("Tap to collapse or drag to move the panel.", "轻点收起，拖动可移动面板")
+                button.setAccessibilityLabel(editingButtons ? uiText("Done Editing", "完成编辑") : uiText("Collapse", "收起"))
                 button.contentTintColor = editingButtons ? .controlAccentColor : .labelColor
             } else if editingButtons, let group = ButtonGroup.group(for: tool, mode: mode) {
                 let hidden = arrangement.hidden(tool, in: group)
                 button.excluded = hidden
-                button.toolTip = (hidden ? "显示" : "隐藏") + tool.label.1
+                button.toolTip = (hidden ? uiText("Show ", "显示") : uiText("Hide ", "隐藏")) + tool.label.1
                 button.setAccessibilityLabel(button.toolTip)
             } else {
                 button.toolTip = tool.label.1
@@ -495,16 +519,16 @@ final class Surface: NSView {
     private func updatePrecision() {
         if !editingButtons, let b = controls[.precision] {
             b.state = precision ? .on : .off
-            b.title = precision ? "恢复速度" : "精细定位"
-            b.toolTip = precision ? "关闭精细定位，恢复指针速度" : "降低指针速度，便于点按小目标"
+            b.title = precision ? uiText("Normal", "恢复速度") : uiText("Precision", "精细定位")
+            b.toolTip = precision ? uiText("Restore normal pointer speed", "关闭精细定位，恢复指针速度") : uiText("Slow the pointer for small targets", "降低指针速度，便于点按小目标")
             b.contentTintColor = precision ? .controlAccentColor : .labelColor
-            b.setAccessibilityLabel(precision ? "关闭精细定位" : "开启精细定位")
+            b.setAccessibilityLabel(precision ? uiText("Turn off precision mode", "关闭精细定位") : uiText("Turn on precision mode", "开启精细定位"))
         }
         field.needsDisplay = true
     }
     private func updateField() {
-        field.toolTip = mode == .reader ? "上滑看下文，下滑回看。滑得越远越快，松手即停。轻点下一页，横滑返回或前进。" :
-            fullScroll ? "单指向任意方向滑动。轻点侧边“指针”恢复移动。" : "双指轻点或双指双击打开右键菜单。长按拖动。轻点侧边竖条切换全板滚动。"
+        field.toolTip = mode == .reader ? uiText("Slide up to read on or down to go back. Slide farther for speed. Lift to stop. Tap for the next page or swipe to navigate.", "上滑看下文，下滑回看。滑得越远越快，松手即停。轻点下一页，横滑返回或前进。") :
+            fullScroll ? uiText("Slide one finger in any direction. Tap the strip to move the pointer again.", "单指向任意方向滑动。轻点侧边“指针”恢复移动。") : uiText("Tap with two fingers to right-click. Hold to drag. Tap the strip to scroll with the entire pad.", "双指轻点或双指双击打开右键菜单。长按拖动。轻点侧边竖条切换全板滚动。")
         field.updateAccessibility()
         field.needsDisplay = true
     }
@@ -550,7 +574,7 @@ private final class MicControl: NSView {
     var active = false {
         didSet {
             guard active != oldValue else { return }
-            setAccessibilityValue(active ? "已按下" : "已松开")
+            setAccessibilityValue(active ? uiText("Pressed", "已按下") : uiText("Released", "已松开"))
             needsDisplay = true
         }
     }
@@ -582,8 +606,6 @@ private final class Handle: NSView {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("打开触控板")
-        setAccessibilityHelp("滑动选择快捷操作。长按后拖动入口。")
     }
     required init?(coder: NSCoder) { fatalError() }
     override func accessibilityPerformPress() -> Bool {

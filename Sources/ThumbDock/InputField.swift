@@ -14,12 +14,12 @@ final class InputField: NSView {
             return
         }
         setAccessibilityRole(.group)
-        setAccessibilityLabel(surface.mode == .reader ? "连续滚动" : surface.fullScroll ? "全板滚动" : "触控区域")
-        setAccessibilityHelp(surface.mode == .reader ? "上滑看下文，下滑回看，松手停止。轻点翻到下一页。" :
-                                "双指轻点或双指双击打开右键菜单。长按拖移，轻点侧边竖条切换全板滚动。")
+        setAccessibilityLabel(surface.mode == .reader ? uiText("Auto Scroll", "连续滚动") : surface.fullScroll ? uiText("Scroll Mode", "全板滚动") : uiText("Touch area", "触控区域"))
+        setAccessibilityHelp(surface.mode == .reader ? uiText("Slide up to read on, down to go back. Lift to stop. Tap for the next page.", "上滑看下文，下滑回看，松手停止。轻点翻到下一页。") :
+                                uiText("Tap with two fingers to right-click. Hold to drag. Tap the strip to switch to scrolling.", "双指轻点或双指双击打开右键菜单。长按拖移，轻点侧边竖条切换全板滚动。"))
         if surface.mode == .pad {
             setAccessibilityCustomActions([NSAccessibilityCustomAction(
-                name: surface.fullScroll ? "恢复指针" : "开启全板滚动",
+                name: surface.fullScroll ? uiText("Use Pointer", "恢复指针") : uiText("Scroll with Full Pad", "开启全板滚动"),
                 handler: { [weak self] in self?.onRail?(); return true })])
         } else { setAccessibilityCustomActions([]) }
     }
@@ -33,12 +33,12 @@ final class InputField: NSView {
         if surface.editingButtons {
             backing(surface, at: bounds.center, width: 124, height: 61)
             Ink.symbol("hand.draw", at: CGPoint(x: bounds.midX, y: bounds.midY+11), size: 20, color: .secondaryLabelColor)
-            Ink.text("正在编辑按钮", at: CGPoint(x: bounds.midX, y: bounds.midY-15), size: 13, color: .secondaryLabelColor)
+            Ink.text(uiText("Editing Buttons", "正在编辑按钮"), at: CGPoint(x: bounds.midX, y: bounds.midY-15), size: 13, color: .secondaryLabelColor)
         } else if surface.mode == .reader { reader(surface) } else { pad(surface) }
         if surface.training {
             let start: CGFloat = surface.mode == .reader ? bounds.midX-8 : surface.side == .left ? surface.rail.width : 0
             backing(surface, at: .init(x: start + 27, y: bounds.height-17), width: 42, height: 24)
-            Ink.text("练习", at: .init(x: start + 27, y: bounds.height - 17), size: 11, color: .secondaryLabelColor, weight: .medium)
+            Ink.text(uiText("Practice", "练习"), at: .init(x: start + 27, y: bounds.height - 17), size: 11, color: .secondaryLabelColor, weight: .medium)
         }
         if surface.mode != .reader || surface.touches.count > 1 {
             for finger in surface.touches {
@@ -69,14 +69,18 @@ final class InputField: NSView {
                 scrolling ? accent.withAlphaComponent(0.72) : nil)
         let rx = rail.midX
         Ink.symbol("chevron.up", at: .init(x: rx, y: cy + track.height*0.35), size: 11*scale, color: fg)
-        Ink.text(scrolling ? "指" : "滚", at: .init(x: rx, y: cy + 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
-        Ink.text(scrolling ? "针" : "动", at: .init(x: rx, y: cy - 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
+        if InterfaceLanguage.current == .chinese {
+            Ink.text(scrolling ? "指" : "滚", at: .init(x: rx, y: cy + 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
+            Ink.text(scrolling ? "针" : "动", at: .init(x: rx, y: cy - 8*scale), size: max(12,12*scale), color: fg, weight: .medium)
+        } else {
+            Ink.text(scrolling ? "Move" : "Scroll", at: .init(x: rx, y: cy), size: 11*scale, color: fg, weight: .medium)
+        }
         Ink.symbol("chevron.down", at: .init(x: rx, y: cy - track.height*0.35), size: 11*scale, color: fg)
         let active = surface.dragging || scrolling || surface.precision
         let icon = scrolling ? "arrow.up.and.down.and.arrow.left.and.right" : surface.dragging ? "hand.draw" :
             surface.precision ? "scope" : "cursorarrow.motionlines"
-        let hint = scrolling ? "全板滚动" : surface.dragging ? "松手放下" :
-            surface.precision ? "精细定位" : "滑动移指针 · 双指轻点右键"
+        let hint = scrolling ? uiText("Scroll Mode", "全板滚动") : surface.dragging ? uiText("Lift to drop", "松手放下") :
+            surface.precision ? uiText("Precision", "精细定位") : uiText("Slide to move · Tap to click", "滑动移指针 · 双指轻点右键")
         if surface.touches.isEmpty || active {
             let fg: NSColor = UIOptions.highContrast || surface.material.transparency > 0 ? .labelColor : .secondaryLabelColor
             let width = min(bounds.width-rail.width-10, (active ? 92 : 170)*scale)
@@ -102,7 +106,7 @@ final class InputField: NSView {
             let tool: Tool = back ? .back : .forward
             Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + 14*scale),
                        size: 23*scale, color: ready ? accent : fg, weight: .semibold)
-            Ink.text(ready ? "松手" + tool.label.1 : "继续横滑", at: .init(x: center.x, y: center.y-16*scale),
+            Ink.text(ready ? uiText("Release for ", "松手") + tool.label.1 : uiText("Keep swiping", "继续横滑"), at: .init(x: center.x, y: center.y-16*scale),
                      size: max(13,14*scale), weight: .medium)
             return
         }
@@ -124,9 +128,9 @@ final class InputField: NSView {
         let symbol = moving ? (delta > 0 ? "arrow.up" : "arrow.down") : "arrow.up.and.down"
         Ink.symbol(symbol, at: knob, size: 14*scale, color: moving ? .alternateSelectedControlTextColor : .labelColor)
         let x = center.x + 19*scale
-        Ink.text(moving ? (delta > 0 ? "查看下文" : "回看前文") : "连续滚动",
+        Ink.text(moving ? (delta > 0 ? uiText("Read On", "查看下文") : uiText("Go Back", "回看前文")) : uiText("Auto Scroll", "连续滚动"),
                  at: .init(x: x, y: center.y+11*scale), size: max(14,15*scale), weight: .semibold)
-        Ink.text(moving ? "松手即停" : "上下滑，松手停", at: .init(x: x, y: center.y-12*scale),
+        Ink.text(moving ? uiText("Lift to stop", "松手即停") : uiText("Slide & hold", "上下滑，松手停"), at: .init(x: x, y: center.y-12*scale),
                  size: max(12,12*scale), color: fg)
         if moving {
             let amount = min(1, (abs(offset.y)-6)/58)
@@ -188,7 +192,6 @@ private final class FanItem: NSView {
         let command: Tool = item == .pad ? .pad : item == .reader ? .reader : .lastApp
         icon.image = Ink.icon(command.label.0, 17)
         icon.frame = CGRect(x: 4, y: 29, width: 56, height: 23)
-        label.stringValue = item == .switchApp ? "切换" : command.label.1
         label.font = .systemFont(ofSize: 11.5, weight: .medium)
         label.alignment = .center
         label.frame = CGRect(x: 2, y: 11, width: 60, height: 17)
@@ -203,6 +206,8 @@ private final class FanItem: NSView {
         refreshAppearance()
     }
     func refreshAppearance() {
+        let command: Tool = item == .pad ? .pad : item == .reader ? .reader : .lastApp
+        label.stringValue = item == .switchApp ? uiText("Switch", "切换") : command.label.1
         material.update()
         material.body.layer?.cornerRadius = 32
         material.body.layer?.backgroundColor = active ? NSColor.selectedContentBackgroundColor.cgColor : nil

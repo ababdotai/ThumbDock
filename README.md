@@ -1,47 +1,48 @@
 <h1 align="center">
   <img src="docs/media/icon.png" width="60" height="60" align="absmiddle" alt="">
   ThumbDock&nbsp;
-  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip"><img src="docs/media/download.svg" width="172" height="46" align="absmiddle" alt="下载最新版 ThumbDock.zip"></a>
+  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip"><img src="docs/media/download-en.svg" width="182" height="46" align="absmiddle" alt="Download the latest ThumbDock.zip"></a>
 </h1>
 
 <p align="center">
-  <strong>把触控板放到屏幕下角。</strong> 单手翻页、拖文件、语音输入，左右手都能用。<br>
-  触屏 Mac · Apple 芯片 · macOS 27 或更高版本
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br><br>
+  <strong>A trackpad within reach of your thumb.</strong> Scroll, drag and dictate from either bottom corner.<br>
+  Touchscreen Mac · Apple silicon · macOS 27 or later
 </p>
 
-<a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.0/ThumbDock-demo.mp4">
+<a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-en.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/poster.png">
-    <img src="docs/media/demo.webp" width="940" alt="从右下角滑出翻页面板，读完 ChatGPT 的建议，切回 Codex，移动指针选中输入框，按住麦克风口述要求，轻点回车发送。">
+    <img src="docs/media/demo.webp" width="940" alt="Swipe inward from the bottom-right corner to open Pages. Slide up to scroll through a ChatGPT reply, then tap Next.">
   </picture>
 </a>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.0/ThumbDock-demo.mp4">下载高清演示（20 秒 · MP4）</a> ·
-  <a href="https://github.com/ababdotai/ThumbDock/releases/latest">更新说明与校验值</a>
+  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.1/ThumbDock-en.mp4"><strong>Download the narrated demo</strong> (36s · 1080p MP4)</a> ·
+  <a href="https://github.com/ababdotai/ThumbDock/releases/latest">Release notes and checksum</a>
 </p>
 
-*ThumbDock 面板实录。ChatGPT 和 Codex 为本地示例，触点与语音转写为模拟。*
+Read a suggestion in ChatGPT, switch to Codex and dictate a follow-up. The demo uses recorded ThumbDock panels on a staged Mac desktop, sample conversations, simulated touches and dictation, and AI narration.
 
-## 第一次使用
+## Get started
 
-1. [下载最新版 ThumbDock.zip](https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip)，解压后把 **ThumbDock.app** 拖进「应用程序」并打开。
-2. 点菜单栏的手指图标，选「练习手势」。试着把文稿拖进文件夹，这一步无需授权。
-3. 要控制其他应用，先结束练习。点菜单栏里的「需要辅助功能权限…」，把浮窗里的 ThumbDock 拖进允许列表并开启。若出现重启倒计时，等它重新打开即可。
+1. [Download ThumbDock.zip](https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip), unzip it and move **ThumbDock.app** to **Applications**. Open it and look for the hand icon in the menu bar.
+2. Choose **Practice Gestures** to try dragging a document into a folder. Practice works without permissions.
+3. To control other apps, end practice and choose **Set Up Accessibility…** if shown. Drag ThumbDock from the guide into the system list and turn it on. If a restart countdown appears, let ThumbDock reopen.
 
-当前版本使用临时签名，未经 Apple 公证。如果 macOS 阻止首次打开，请先核对来源和校验值，再参考 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
+This build is ad hoc signed and has no Apple notarization. If macOS blocks it, check the download source and checksum, then see [Apple’s guide](https://support.apple.com/guide/mac-help/mh40616/mac).
 
-## 从左下角或右下角开始
+## Start from either corner
 
-| 想做什么 | 拇指怎么动 |
+| To… | Use your thumb |
 | --- | --- |
-| 读长回答 | 从手指图标向屏幕中央横滑。点「下一页」，或在「连续滚动」区上滑并按住，松手即停。 |
-| 切回上一个应用 | 收起面板，从手指图标向上滑。 |
-| 操作指针 | 轻点手指图标打开触控板。滑动移指针，轻点一下是单击，长按再滑动就能拖移。双指轻点是右键。 |
-| 语音输入 | 选中输入框，按住麦克风说话，松手结束。检查文字后，可点触控板底部的「回车」。 |
+| Read a long reply | Swipe inward from the hand for **Pages**. Tap **Next**, or slide up and hold in **Auto Scroll**. Lift to stop. |
+| Switch back to the last app | Collapse the panel, then swipe up from the hand. |
+| Move and click | Tap the hand for **Trackpad**. Slide to move, tap to click, hold and slide to drag. Tap with two fingers to right-click. |
+| Dictate a reply | Focus the text field, hold the mic and speak. Lift to finish. Check the text before tapping **Return**. |
 
-默认方案适用于按住 **Fn** 说话的微信输入法用户。用其他输入法时，在「设置 → 语音」里匹配它的快捷键和触发方式。ThumbDock 只发送按键，录音和转写由输入法负责。
+**Voice** defaults to holding **Fn** for WeChat Input. Match the shortcut and trigger to your dictation tool in **Settings → Voice**. ThumbDock sends keystrokes. Your dictation tool handles audio and transcription.
 
-在「设置 → 通用」里可以换边、调整面板大小和透明度。指针太飘时，试试把速度调到 0.9 倍，加速调到 20%。
+ThumbDock follows your Mac’s language by default. In **Settings → General**, choose English or 简体中文, switch sides, resize the panel or adjust transparency. Hold the hand to move it, or drag the down arrow on an open panel. Choose **Customize Buttons…** to reorder or hide controls.
 
-[完整手势与使用指南](docs/guide.md) · [构建、测试与发布](docs/development.md)
+[Full guide](docs/guide.md) · [Build and test](docs/development.md) (both in Chinese)

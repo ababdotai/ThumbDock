@@ -6,9 +6,9 @@ public enum VoiceTrigger: String, Codable, CaseIterable, Sendable {
 
     public var description: String {
         switch self {
-        case .hold: return "按住"
-        case .tap: return "单击"
-        case .twice: return "双击"
+        case .hold: return uiText("Hold", "按住")
+        case .tap: return uiText("Tap", "单击")
+        case .twice: return uiText("Double Tap", "双击")
         }
     }
 }
@@ -24,10 +24,10 @@ public enum VoiceModifier: UInt16, CaseIterable, Codable, Sendable {
         case .option: return "⌥"
         case .shift: return "⇧"
         case .command: return "⌘"
-        case .rightControl: return "右⌃"
-        case .rightOption: return "右⌥"
-        case .rightShift: return "右⇧"
-        case .rightCommand: return "右⌘"
+        case .rightControl: return uiText("Right ⌃", "右⌃")
+        case .rightOption: return uiText("Right ⌥", "右⌥")
+        case .rightShift: return uiText("Right ⇧", "右⇧")
+        case .rightCommand: return uiText("Right ⌘", "右⌘")
         }
     }
 
@@ -60,15 +60,15 @@ public struct VoiceChord: Equatable, Codable, Sendable {
     }
     public static let fn = VoiceChord([.fn])
 
-    public static let keys: [(String, [(CGKeyCode, String)])] = [
-        ("常用键", [(49,"空格"), (48,"Tab"), (50,"`"), (43,","), (47,"."), (44,"/"), (41,";"), (39,"'"),
+    public static var keys: [(String, [(CGKeyCode, String)])] { [
+        (uiText("Common Keys", "常用键"), [(49,uiText("Space", "空格")), (48,"Tab"), (50,"`"), (43,","), (47,"."), (44,"/"), (41,";"), (39,"'"),
                     (33,"["), (30,"]"), (42,"\\"), (27,"−"), (24,"=")]),
-        ("字母", Array(zip([0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6] as [CGKeyCode],
+        (uiText("Letters", "字母"), Array(zip([0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6] as [CGKeyCode],
                          "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map(String.init)))),
-        ("数字", Array(zip([29,18,19,20,21,23,22,26,28,25] as [CGKeyCode], "0123456789".map(String.init)))),
-        ("功能键", ([122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80,90] as [CGKeyCode])
+        (uiText("Numbers", "数字"), Array(zip([29,18,19,20,21,23,22,26,28,25] as [CGKeyCode], "0123456789".map(String.init)))),
+        (uiText("Function Keys", "功能键"), ([122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80,90] as [CGKeyCode])
             .enumerated().map { ($1, "F\($0 + 1)") })
-    ]
+    ] }
     public static func keyName(_ key: CGKeyCode) -> String? {
         keys.lazy.flatMap { $0.1 }.first { $0.0 == key }?.1
     }
@@ -114,13 +114,19 @@ public struct VoiceProfile: Identifiable, Equatable, Codable, Sendable {
     }
     public var label: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "自定义" : trimmed
+        // Preserve the built-in names stored by previous releases. Never rewrite saved profiles.
+        switch trimmed {
+        case "微信输入法": return uiText("WeChat Input", "微信输入法")
+        case "macOS 听写": return uiText("macOS Dictation", "macOS 听写")
+        case "": return uiText("Custom", "自定义")
+        default: return trimmed
+        }
     }
     public var hint: String {
         switch trigger {
-        case .hold: return "按住麦克风会按下 \(chord.label)，松手时释放。"
-        case .tap: return "轻点麦克风会发送一次 \(chord.label)。"
-        case .twice: return "轻点麦克风会连续发送两次 \(chord.label)。"
+        case .hold: return uiText("Hold the mic for \(chord.label). Lift to release.", "按住麦克风会按下 \(chord.label)，松手时释放。")
+        case .tap: return uiText("Tap the mic to send \(chord.label) once.", "轻点麦克风会发送一次 \(chord.label)。")
+        case .twice: return uiText("Tap the mic to send \(chord.label) twice.", "轻点麦克风会连续发送两次 \(chord.label)。")
         }
     }
 }
