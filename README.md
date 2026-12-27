@@ -9,7 +9,7 @@
   触屏 Mac · Apple 芯片 · macOS 27 或更高版本
 </p>
 
-<a href="https://github.com/ababdotai/ThumbDock/raw/refs/heads/main/docs/media/thumbdock-demo.mp4">
+<a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.0/ThumbDock-demo.mp4">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/poster.png">
     <img src="docs/media/demo.webp" width="940" alt="从右下角滑出翻页面板，读完 ChatGPT 的建议，切回 Codex，移动指针选中输入框，按住麦克风口述要求，轻点回车发送。">
@@ -17,7 +17,7 @@
 </a>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/raw/refs/heads/main/docs/media/thumbdock-demo.mp4">下载 20 秒高清演示（MP4）</a> ·
+  <a href="https://github.com/ababdotai/ThumbDock/releases/download/v0.9.0/ThumbDock-demo.mp4">下载高清演示（20 秒 · MP4）</a> ·
   <a href="https://github.com/ababdotai/ThumbDock/releases/latest">更新说明与校验值</a>
 </p>
 
@@ -25,7 +25,7 @@
 
 ## 第一次使用
 
-1. 解压 [ThumbDock.zip](https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip)，把 **ThumbDock.app** 拖进「应用程序」并打开。
+1. [下载最新版 ThumbDock.zip](https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip)，解压后把 **ThumbDock.app** 拖进「应用程序」并打开。
 2. 点菜单栏的手指图标，选「练习手势」。试着把文稿拖进文件夹，这一步无需授权。
 3. 要控制其他应用，先结束练习。点菜单栏里的「需要辅助功能权限…」，把浮窗里的 ThumbDock 拖进允许列表并开启。若出现重启倒计时，等它重新打开即可。
 
