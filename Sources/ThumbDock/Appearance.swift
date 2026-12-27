@@ -67,6 +67,7 @@ enum Ink {
 /// One layer of system material, reserved for the floating controls. The content
 /// stays in the same NSView hierarchy while accessibility preferences change.
 private final class PanelTint: NSView {
+    var field: CGRect? { didSet { if oldValue != field { needsDisplay = true } } }
     var radius: CGFloat = 22 { didSet { needsDisplay = true } }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -78,6 +79,9 @@ private final class PanelTint: NSView {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let opacity: CGFloat = UIOptions.highContrast ? 0.88 : (dark ? 0.56 : 0.70)
         Ink.box(bounds, radius, NSColor.windowBackgroundColor.withAlphaComponent(opacity))
+        if let field {
+            Ink.box(field.insetBy(dx: 0.5, dy: 0.5), 15, NSColor.controlBackgroundColor.withAlphaComponent(0.76))
+        }
     }
 }
 
@@ -85,6 +89,26 @@ final class PanelMaterial: NSView {
     private let glass = NSGlassEffectView()
     private let backing = PanelTint()
     let body = NSView()
+    // The content stays at full contrast. Only the glass and the field tint
+    // underneath it fade, with extra backing under text and controls.
+    var field: CGRect? {
+        get { backing.field }
+        set {
+            if backing.field != newValue { backing.field = newValue; needsDisplay = true }
+        }
+    }
+    var transparency: CGFloat = 0 { didSet { if oldValue != transparency { update() } } }
+    var glassOpacity: CGFloat { glass.alphaValue }
+    var backingOpacity: CGFloat { min(0.95, transparency * 4) }
+    var idle = false { didSet {
+        guard oldValue != idle else { return }
+        if idle && !UIOptions.reducedMotion && !UIOptions.opaque && !UIOptions.highContrast {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.24
+                glass.animator().alphaValue = min(0.67, 1-transparency)
+            }
+        } else { update() }
+    } }
     var radius: CGFloat = 22 { didSet { update() } }
     var interactive = false { didSet { glass.effectIsInteractive = interactive } }
     override init(frame: NSRect) {
@@ -111,13 +135,26 @@ final class PanelMaterial: NSView {
         glass.cornerRadius = radius
         backing.radius = radius
         glass.isHidden = UIOptions.opaque
+        let opacity = UIOptions.opaque ? 1 : 1 - transparency
+        glass.alphaValue = idle && !UIOptions.highContrast && !UIOptions.opaque ? min(0.67, opacity) : opacity
         needsDisplay = true
         body.subviews.forEach { $0.needsDisplay = true }
     }
     override func draw(_ dirtyRect: NSRect) {
         if UIOptions.opaque {
             Ink.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius, .windowBackgroundColor, UIOptions.border)
-        } else if UIOptions.highContrast {
+            return
+        }
+        if transparency > 0 {
+            let chrome = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            if let field {
+                chrome.windingRule = .evenOdd
+                chrome.appendRoundedRect(field.insetBy(dx: 0.5, dy: 0.5), xRadius: 15, yRadius: 15)
+            }
+            NSColor.windowBackgroundColor.withAlphaComponent(backingOpacity).setFill()
+            chrome.fill()
+        }
+        if UIOptions.highContrast {
             Ink.box(bounds.insetBy(dx: 1, dy: 1), radius, .clear, UIOptions.border, width: 2)
         }
     }

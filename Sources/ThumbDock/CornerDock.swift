@@ -21,8 +21,10 @@ enum VoiceContact { case begin, finish, cancel }
     var preferences: () -> (scale: CGFloat, acceleration: CGFloat) = { (1, DockLimits.defaultAcceleration) }
     private var display: CADisplayLink?
     private var fade: Timer?
-    private var activeOpacity: CGFloat = 1
     private var reveal: Timer?
+    private var holdForMove: Timer?
+    private var startFrame = CGRect.zero
+    private var moveArea = CGRect.zero
     private var hovered = false
     private var anchor = CGPoint.zero
     private var travel: CGFloat = 0
@@ -31,10 +33,10 @@ enum VoiceContact { case begin, finish, cancel }
     private var downTime: TimeInterval = 0
     private var zone: Zone = .none
     private enum Zone {
-        case none, launcher, microphone, button(Tool), surface
+        case none, launcher, microphone, button(Tool), surface, moving, editing(Tool, ButtonGroup)
     }
-    init(side: Side) {
-        let surface = Surface(side: side)
+    init(side: Side, layout: PanelLayout) {
+        let surface = Surface(side: side, arrangement: layout)
         self.surface = surface
         panel = Overlay(surface)
         let fan = Fan(frame: .init(x: 0, y: 0, width: Fan.size.width, height: Fan.size.height))
@@ -47,7 +49,7 @@ enum VoiceContact { case begin, finish, cancel }
             self.hovered = inside
             if inside {
                 self.fade?.invalidate()
-                self.panel.alphaValue = self.activeOpacity
+                self.surface.material.idle = false
             } else { self.scheduleFade() }
         }
         surface.onAction = { [weak self] tool in
@@ -57,7 +59,7 @@ enum VoiceContact { case begin, finish, cancel }
             self.onCommand(tool, true)
         }
         surface.onVoiceAccessibility = { [weak self] in
-            guard let self, self.surface.voiceVisible else { return }
+            guard let self, !self.surface.editingButtons, self.surface.voiceVisible else { return }
             let p = self.surface.voiceHit.center
             let now = ProcessInfo.processInfo.systemUptime
             if !self.surface.voicePressed {
@@ -73,10 +75,10 @@ enum VoiceContact { case begin, finish, cancel }
         }
     }
     func setTransparency(_ value: Double) {
-        activeOpacity = 1 - DockLimits.transparency(value)
         fade?.invalidate()
-        panel.alphaValue = activeOpacity
-        popup.alphaValue = activeOpacity
+        surface.material.idle = false
+        surface.material.transparency = DockLimits.transparency(value)
+        fan.transparency = surface.material.transparency
         if panel.isVisible, case .none = zone { scheduleFade() }
     }
     func place() {
@@ -86,7 +88,10 @@ enum VoiceContact { case begin, finish, cancel }
         surface.scale = min(preferences().scale, available.width / Surface.expanded.width,
                             available.height / Surface.expanded.height)
         let size = mode == .collapse ? surface.compactSize : surface.expandedSize
-        let frame = Corner.frame(inside: screen.visibleFrame, size: size, side: side, inset: 10, lift: lift)
+        let frame = surface.training
+            ? Corner.frame(inside: available, size: size, side: side, inset: 10, lift: lift)
+            : surface.arrangement.frame(in: available, size: size, side: side, compact: mode == .collapse, lift: lift)
+        surface.toolsSide = frame.midX == available.midX ? side : frame.midX < available.midX ? .left : .right
         panel.setFrame(frame, display: true)
         surface.layoutSubtreeIfNeeded()
         surface.needsDisplay = true
@@ -94,11 +99,12 @@ enum VoiceContact { case begin, finish, cancel }
     }
     func show(_ mode: Tool) {
         cancel()
+        if mode == .collapse { surface.editingButtons = false }
         surface.mode = mode
         surface.fullScroll = false
         surface.needsDisplay = true
         place()
-        panel.alphaValue = activeOpacity
+        surface.material.idle = false
         panel.orderFrontRegardless()
         scheduleFade()
     }
@@ -109,21 +115,21 @@ enum VoiceContact { case begin, finish, cancel }
             MainActor.assumeIsolated {
                 guard let self, self.mode == .collapse, case .none = self.zone else { return }
                 guard !self.hovered, !UIOptions.highContrast else { return }
-                let target: CGFloat = min(0.67, self.activeOpacity)
-                if UIOptions.reducedMotion { self.panel.alphaValue = target; return }
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.24
-                    self.panel.animator().alphaValue = target
-                }
+                self.surface.material.idle = true
             }
         }
     }
     func hide() {
         cancel()
         fade?.invalidate()
+        surface.editingButtons = false
         panel.orderOut(nil)
     }
     func cancel() {
+        if case .moving = zone { panel.setFrameOrigin(startFrame.origin) }
+        if case .editing = zone { surface.configure() }
+        surface.moving = false
+        holdForMove?.invalidate()
         if case .microphone = zone { _ = onVoice(.cancel) }
         surface.voicePressed = false
         let actions = engine.cancel()
@@ -160,6 +166,32 @@ enum VoiceContact { case begin, finish, cancel }
         if !engine.needsTick || wasDragging != engine.isDragging { drawState() }
     }
 
+    private func beginMove() {
+        holdForMove?.invalidate()
+        reveal?.invalidate()
+        popup.orderOut(nil)
+        surface.pressed = nil
+        surface.moving = true
+        zone = .moving
+    }
+
+    private func move(to p: CGPoint, end: Bool) {
+        // The view itself moves between callbacks. Convert the current contact
+        // to screen space before subtracting the original grab offset.
+        let point = panel.convertPoint(toScreen: p)
+        let next = CGRect(x: point.x-anchor.x, y: point.y-anchor.y, width: startFrame.width, height: startFrame.height)
+        let frame = PanelLayout.constrain(next, to: moveArea)
+        panel.setFrameOrigin(frame.origin)
+        if end {
+            surface.moving = false
+            surface.touches = []
+            if frame != startFrame {
+                surface.arrangement.move(frame, in: moveArea, side: side, compact: mode == .collapse)
+            }
+            scheduleFade()
+        }
+    }
+
     /// All coordinates are in this surface. A stream is owned by the zone of its first contact.
     func input(_ state: NSGestureRecognizer.State, points: [CGPoint], location: CGPoint,
                time: TimeInterval, direct: Bool) {
@@ -168,10 +200,12 @@ enum VoiceContact { case begin, finish, cancel }
         let p = points.first ?? location
         if state == .began {
             onBegin()
-            if engine.isActive || surface.voicePressed { cancel() }
+            if engine.isActive || surface.voicePressed || surface.moving { cancel() }
             fade?.invalidate()
-            panel.alphaValue = activeOpacity
+            surface.material.idle = false
             anchor = p
+            startFrame = panel.frame
+            moveArea = panel.screen?.visibleFrame ?? panel.frame
             downTime = time
             canToggleRail = mode == .pad && surface.rail.insetBy(dx: -1, dy: -2).contains(anchor) && !engine.needsTick
             travel = 0
@@ -187,12 +221,28 @@ enum VoiceContact { case begin, finish, cancel }
                 fan.choice = nil
                 let handle = surface.launcherCenter
                 let scale = surface.scale
-                let offset = side == .left ? Fan.inset : Fan.size.width - Fan.inset
+                // Near the opposite edge, point the shortcut fan back into usable space.
+                let room = (Fan.size.width-Fan.inset)*scale
+                let x = origin.x + handle.x
+                let left = x - moveArea.minX
+                let right = moveArea.maxX - x
+                fan.side = (side == .left ? right : left) >= room ? side : (right > left ? .left : .right)
+                fan.downward = moveArea.maxY - (origin.y + handle.y) < room
+                let offset = fan.side == .left ? Fan.inset : Fan.size.width - Fan.inset
+                let offsetY = fan.downward ? Fan.size.height-Fan.inset : Fan.inset
                 popup.setFrame(.init(x: origin.x + handle.x - offset*scale,
-                                     y: origin.y + handle.y - Fan.inset*scale,
+                                     y: origin.y + handle.y - offsetY*scale,
                                      width: Fan.size.width*scale, height: Fan.size.height*scale), display: false)
                 fan.bounds = CGRect(origin: .zero, size: Fan.size)
                 fan.layoutSubtreeIfNeeded()
+                if !surface.training {
+                    holdForMove = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, case .launcher = self.zone, self.travel < 8 else { return }
+                            self.beginMove()
+                        }
+                    }
+                }
                 reveal?.invalidate()
                 reveal = Timer.scheduledTimer(withTimeInterval: 0.14, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated {
@@ -202,7 +252,12 @@ enum VoiceContact { case begin, finish, cancel }
                 }
             } else if let hit = surface.buttons.first(where: { $0.1.contains(p) }) {
                 _ = engine.cancel()
-                zone = .button(hit.0)
+                if surface.editingButtons, let group = ButtonGroup.group(for: hit.0, mode: mode) {
+                    zone = .editing(hit.0, group)
+                } else { zone = .button(hit.0) }
+            } else if surface.editingButtons {
+                cancel()
+                return
             } else if mode != .more && surface.inputArea.contains(p) {
                 guard prepare(direct, mode == .reader) else { cancel(); return }
                 let defaults = UserDefaults.standard
@@ -215,10 +270,30 @@ enum VoiceContact { case begin, finish, cancel }
             } else { cancel(); return }
         }
         travel = max(travel, hypot(p.x - anchor.x, p.y - anchor.y))
+        if case .button(.collapse) = zone, !surface.training, !surface.editingButtons, travel >= 6 { beginMove() }
+        if end || travel >= 8 {
+            holdForMove?.invalidate()
+            holdForMove = nil
+        }
         let active = zone
         if end { zone = .none }
         switch active {
         case .none: return
+        case .moving:
+            guard points.count <= 1 else { cancel(); return }
+            move(to: p, end: end)
+        case .editing(let tool, let group):
+            guard points.count <= 1 else { cancel(); return }
+            if end {
+                let target = surface.buttons.first { $0.1.contains(p) }?.0
+                if travel < 6 && target == tool {
+                    surface.arrangement.edit(tool, in: group)
+                } else if travel >= 6, let target, target != tool, group.tools.contains(target) {
+                    surface.arrangement.edit(tool, in: group, swapWith: target, side: surface.toolsSide)
+                } else { surface.configure() }
+            } else if travel >= 6 {
+                surface.previewSwap(tool, at: p, delta: CGPoint(x: p.x-anchor.x, y: p.y-anchor.y))
+            }
         case .microphone:
             guard points.count <= 1 else { cancel(); return }
             if end {
@@ -230,7 +305,8 @@ enum VoiceContact { case begin, finish, cancel }
         case .launcher:
             guard points.count <= 1 else { cancel(); return }
             surface.touches = points
-            fan.choice = Corner.choice(from: anchor, to: p, side: side)
+            let target = CGPoint(x: p.x, y: fan.downward ? 2 * anchor.y - p.y : p.y)
+            fan.choice = Corner.choice(from: anchor, to: target, side: fan.side)
             if !end && travel > 8 && !popup.isVisible {
                 reveal?.invalidate()
                 popup.orderFrontRegardless()
@@ -250,7 +326,10 @@ enum VoiceContact { case begin, finish, cancel }
             guard points.count <= 1 else { cancel(); return }
             let inside = surface.buttons.first { $0.0 == tool }?.1.insetBy(dx: -3, dy: -3).contains(p) ?? false
             surface.pressed = inside && !end ? tool : nil
-            if inside && end { onCommand(tool, self.direct) }
+            if inside && end {
+                surface.recordButton(tool)
+                onCommand(tool, self.direct)
+            }
         case .surface:
             let lastPoint = surface.touches.count == 1 ? surface.touches.first : nil
             surface.touches = points

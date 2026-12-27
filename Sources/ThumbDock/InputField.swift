@@ -8,7 +8,11 @@ final class InputField: NSView {
     var onRail: (() -> Void)?
     func updateAccessibility() {
         guard let surface else { return }
-        setAccessibilityElement(true)
+        setAccessibilityElement(!surface.editingButtons)
+        if surface.editingButtons {
+            setAccessibilityCustomActions([])
+            return
+        }
         setAccessibilityRole(.group)
         setAccessibilityLabel(surface.mode == .reader ? "连续滚动" : surface.fullScroll ? "全板滚动" : "触控区域")
         setAccessibilityHelp(surface.mode == .reader ? "上滑看下文，下滑回看，松手停止。轻点翻到下一页。" :
@@ -22,13 +26,18 @@ final class InputField: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let surface else { return }
         let inset = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let base = NSColor.controlBackgroundColor.withAlphaComponent(UIOptions.opaque ? 1 : 0.76)
+        let base: NSColor = UIOptions.opaque ? .controlBackgroundColor : .clear
         Ink.box(inset, 15, base, UIOptions.border, width: UIOptions.highContrast ? 1.25 : 0.6)
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inset, xRadius: 15, yRadius: 15).addClip()
-        if surface.mode == .reader { reader(surface) } else { pad(surface) }
+        if surface.editingButtons {
+            backing(surface, at: bounds.center, width: 124, height: 61)
+            Ink.symbol("hand.draw", at: CGPoint(x: bounds.midX, y: bounds.midY+11), size: 20, color: .secondaryLabelColor)
+            Ink.text("正在编辑按钮", at: CGPoint(x: bounds.midX, y: bounds.midY-15), size: 13, color: .secondaryLabelColor)
+        } else if surface.mode == .reader { reader(surface) } else { pad(surface) }
         if surface.training {
             let start: CGFloat = surface.mode == .reader ? bounds.midX-8 : surface.side == .left ? surface.rail.width : 0
+            backing(surface, at: .init(x: start + 27, y: bounds.height-17), width: 42, height: 24)
             Ink.text("练习", at: .init(x: start + 27, y: bounds.height - 17), size: 11, color: .secondaryLabelColor, weight: .medium)
         }
         if surface.mode != .reader || surface.touches.count > 1 {
@@ -40,6 +49,12 @@ final class InputField: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    // Protect just the hints and rail, leaving the rest of the pad transparent.
+    private func backing(_ surface: Surface, at center: CGPoint, width: CGFloat, height: CGFloat) {
+        guard !UIOptions.opaque, surface.material.transparency > 0 else { return }
+        let rect = CGRect(x: center.x-width/2, y: center.y-height/2, width: width, height: height)
+        Ink.box(rect, min(14, height/2), NSColor.controlBackgroundColor.withAlphaComponent(surface.material.backingOpacity))
+    }
     private func pad(_ surface: Surface) {
         let rail = surface.rail.offsetBy(dx: -surface.pad.minX, dy: -surface.pad.minY)
         let cx = bounds.midX + surface.side.sign * rail.width/2
@@ -49,6 +64,7 @@ final class InputField: NSView {
         let accent = NSColor.controlAccentColor
         let track = rail.insetBy(dx: 5, dy: 5)
         let scale = surface.scale
+        backing(surface, at: track.center, width: track.width, height: track.height)
         Ink.box(track, 11, scrolling ? accent.withAlphaComponent(0.16) : fg.withAlphaComponent(0.055),
                 scrolling ? accent.withAlphaComponent(0.72) : nil)
         let rx = rail.midX
@@ -62,10 +78,13 @@ final class InputField: NSView {
         let hint = scrolling ? "全板滚动" : surface.dragging ? "松手放下" :
             surface.precision ? "精细定位" : "滑动移指针 · 双指轻点右键"
         if surface.touches.isEmpty || active {
+            let fg: NSColor = UIOptions.highContrast || surface.material.transparency > 0 ? .labelColor : .secondaryLabelColor
+            let width = min(bounds.width-rail.width-10, (active ? 92 : 170)*scale)
+            backing(surface, at: .init(x: cx, y: cy), width: width, height: 66*scale)
             Ink.symbol(icon, at: .init(x: cx, y: cy + 14*scale), size: 22*scale,
-                       color: active ? accent : .secondaryLabelColor, weight: .regular)
+                       color: active ? accent : fg, weight: .regular)
             Ink.text(hint, at: .init(x: cx, y: cy - 15*scale), size: max(12,12*scale),
-                     color: UIOptions.highContrast ? .labelColor : .secondaryLabelColor)
+                     color: fg, weight: .medium)
         }
     }
 
@@ -73,8 +92,10 @@ final class InputField: NSView {
         let center = bounds.center
         let scale = surface.scale
         let offset = surface.offset
-        let fg: NSColor = UIOptions.highContrast ? .labelColor : .secondaryLabelColor
+        let fg: NSColor = UIOptions.highContrast || surface.material.transparency > 0 ? .labelColor : .secondaryLabelColor
         let accent = NSColor.controlAccentColor
+        backing(surface, at: center, width: min(bounds.width-8, 148*scale),
+                height: min(bounds.height-8, (surface.navigating ? 70 : 120)*scale))
         if surface.navigating {
             let back = offset.x < 0
             let ready = surface.pendingNavigation != nil
@@ -119,12 +140,16 @@ final class InputField: NSView {
 final class Fan: NSView {
     static let size = CGSize(width: 183, height: 183)
     static let inset: CGFloat = 35
+    var downward = false { didSet { needsLayout = true } }
     var side: Side = .left { didSet { needsLayout = true } }
     var choice: Choice? { didSet {
         guard oldValue != choice else { return }
         for (item, view) in items { view.active = choice == item }
     } }
     private var items: [Choice: FanItem] = [:]
+    var transparency: CGFloat = 0 {
+        didSet { items.values.forEach { $0.material.transparency = transparency } }
+    }
     override init(frame: NSRect) {
         super.init(frame: frame)
         for item in Choice.allCases {
@@ -137,11 +162,11 @@ final class Fan: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
-        let origin = CGPoint(x: side == .left ? Self.inset : bounds.width-Self.inset, y: Self.inset)
+        let origin = CGPoint(x: side == .left ? Self.inset : bounds.width-Self.inset, y: downward ? bounds.height-Self.inset : Self.inset)
         for (item, view) in items {
             let angle = CGFloat(item.rawValue) * .pi/4
             let x = origin.x + cos(angle)*110*side.sign
-            let y = origin.y + sin(angle)*110
+            let y = origin.y + sin(angle)*110*(downward ? -1 : 1)
             view.frame = CGRect(x: x-32, y: y-32, width: 64, height: 64).integral
         }
     }

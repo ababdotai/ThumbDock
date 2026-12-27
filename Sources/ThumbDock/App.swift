@@ -3,7 +3,8 @@ import ApplicationServices
 import ThumbCore
 
 @MainActor final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let docks = Side.allCases.map { CornerDock(side: $0) }
+    let layout: PanelLayout
+    let docks: [CornerDock]
     let guide: Guide
     let access: AccessModel
     let permissions: PermissionGuide
@@ -36,11 +37,15 @@ import ThumbCore
         output = Output(testTransport: testTransport)
         voiceOutput = VoiceOutput(output)
         testing = testTransport != nil
+        let layout = PanelLayout(defaults: testing ? nil : .standard)
+        self.layout = layout
+        docks = Side.allCases.map { CornerDock(side: $0, layout: layout) }
+        if !testing { paused = defaults.bool(forKey: "hidePanels") }
         voices = VoiceProfiles(defaults: testing ? nil : .standard)
         access = AccessModel(probe: testing ? (testAccess ?? { AccessState(post: true) }) : nil)
         permissions = PermissionGuide(access: access, url: testAppURL ?? Bundle.main.bundleURL,
                                       testOpen: testing ? (testOpen ?? { _ in false }) : nil)
-        guide = Guide(voices: voices, access: access)
+        guide = Guide(voices: voices, access: access, layout: layout)
         super.init()
         defaults.register(defaults: ["sides": 0, "pointerSpeed": 1.0, "scrollSpeed": 1.0, "lift": 10.0,
                                     "showHalo": true, "panelScaleV2": 1.0, "doubleTapDrag": true,
@@ -50,7 +55,7 @@ import ThumbCore
         if !testing, let pid = PermissionRelaunch.predecessor {
             Task { @MainActor in
                 guard await PermissionRelaunch.waitForExit(of: pid) else { NSApp.terminate(nil); return }
-                self.paused = CommandLine.arguments.contains(PermissionRelaunch.keepHidden)
+                self.paused = self.paused || CommandLine.arguments.contains(PermissionRelaunch.keepHidden)
                 self.configure()
                 self.permissions.showRestartResult()
             }
@@ -69,6 +74,14 @@ import ThumbCore
             self?.cancelAll()
             self?.permissions.permissionChanged()
             self?.updateMenuStatus()
+        }
+        guide.onCustomize = { [weak self] in self?.customizeButtons() }
+        layout.onChange = { [weak self] in
+            guard let self else { return }
+            for dock in self.docks where dock.panel.isVisible {
+                dock.surface.configure()
+                dock.place()
+            }
         }
         guide.onPermission = { [weak self] in self?.showPermissionGuide() }
         access.onPoll = { [weak self] in self?.permissions.poll() }
@@ -263,6 +276,11 @@ import ThumbCore
         dock.show(mode)
     }
     private func command(_ tool: Tool, from dock: CornerDock, direct: Bool) {
+        if dock.surface.editingButtons && !Surface.tabs.contains(tool) {
+            if tool == .collapse { dock.surface.editingButtons = false }
+            else if let group = ButtonGroup.group(for: tool, mode: dock.mode) { layout.edit(tool, in: group) }
+            return
+        }
         switch tool {
         case .collapse:
             dock.show(.collapse)
@@ -350,7 +368,24 @@ import ThumbCore
     @objc private func togglePractice() {
         if inPractice { practice.close() } else { startPractice() }
     }
-    @objc private func togglePause() { paused.toggle(); refresh() }
+    @objc private func togglePause() {
+        paused.toggle()
+        if !testing { defaults.set(paused, forKey: "hidePanels") }
+        refresh()
+    }
+    @objc private func customizeButtons() {
+        guard !inPractice else { return }
+        cancelAll()
+        if paused { togglePause() }
+        let dock = docks.first { $0.panel.isVisible && $0.mode != .collapse } ?? preferred
+        if dock.mode == .collapse { expand(dock, .pad) }
+        dock.surface.editingButtons.toggle()
+        dock.panel.orderFrontRegardless()
+    }
+    @objc private func resetPositions() {
+        cancelAll()
+        layout.reset(positionsOnly: true)
+    }
     @objc private func collapse() { refresh() }
     @objc private func openPad() { expand(preferred, .pad) }
     @objc private func openReader() { expand(preferred, .reader) }
@@ -386,7 +421,12 @@ import ThumbCore
             }
         }
         if !inPractice {
-            add(paused ? "显示角落按钮" : "隐藏角落按钮", #selector(togglePause), paused ? "eye" : "eye.slash")
+            if !paused {
+                let editing = docks.contains { $0.surface.editingButtons }
+                add(editing ? "完成按钮编辑" : "自定义按钮…", #selector(customizeButtons), "slider.horizontal.3")
+                if layout.hasPositions { add("移回屏幕下角", #selector(resetPositions), "arrow.uturn.backward") }
+            }
+            add(paused ? "显示悬浮按钮" : "隐藏悬浮按钮", #selector(togglePause), paused ? "eye" : "eye.slash")
         }
         menu.addItem(.separator())
         let voiceEntry = NSMenuItem(title: "语音输入", action: nil, keyEquivalent: "")

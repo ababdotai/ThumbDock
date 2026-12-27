@@ -16,6 +16,8 @@ private final class PreferencesTabs: NSTabViewController {
 @MainActor final class Guide: NSObject, NSWindowDelegate {
     enum Page: Int { case general, gestures, voice, practice }
     let voices: VoiceProfiles
+    let layout: PanelLayout
+    var onCustomize: () -> Void = {}
     let access: AccessModel
     static let size = CGSize(width: 550, height: 450)
     let practice = Practice()
@@ -28,7 +30,8 @@ private final class PreferencesTabs: NSTabViewController {
     var onTransparency: (Double) -> Void = { _ in }
     var onPractice: (Bool) -> Void = { _ in }
     var onPermission: () -> Void = {}
-    init(voices: VoiceProfiles, access: AccessModel) {
+    init(voices: VoiceProfiles, access: AccessModel, layout: PanelLayout) {
+        self.layout = layout
         self.access = access
         self.voices = voices
         super.init()
@@ -45,6 +48,7 @@ private final class PreferencesTabs: NSTabViewController {
     private func makeWindow() {
         let general = SettingsPane(changed: { [weak self] in self?.onChange() },
                                    transparencyChanged: { [weak self] in self?.onTransparency($0) },
+                                   layout: layout, customize: { [weak self] in self?.onCustomize() },
                                    access: access,
                                    grant: { [weak self] in self?.onPermission() },
                                    tryIt: { [weak self] in self?.practiceMode(.drag) })
@@ -159,6 +163,8 @@ private struct SettingsPane: View {
     @AppStorage("showHalo") private var showHalo = true
     let changed: () -> Void
     let transparencyChanged: (Double) -> Void
+    @ObservedObject var layout: PanelLayout
+    let customize: () -> Void
     @ObservedObject var access: AccessModel
     let grant: () -> Void
     let tryIt: () -> Void
@@ -182,18 +188,33 @@ private struct SettingsPane: View {
                     }
                 }
                 Section {
-                    Picker("角落按钮", selection: $sides) {
-                        Text("左下角").tag(1)
+                    Picker("悬浮按钮", selection: $sides) {
+                        Text("左侧").tag(1)
                         Text("两侧").tag(0)
-                        Text("右下角").tag(2)
+                        Text("右侧").tag(2)
                     }
                     .pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Button("自定义按钮…", action: customize)
+                            Button("恢复布局") { layout.reset() }.disabled(!layout.customized)
+                                .help("恢复两侧入口、面板位置和所有操作按钮，保留其他偏好设置。")
+                        }
+                        Text("长按手指图标后拖动入口。展开后，拖动收起箭头移动面板。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     adjustment("操作区大小", $scale, DockLimits.scaleRange, 0.05, "\(Int((DockLimits.scale(scale)*100).rounded()))%")
                         .help("同时调整两侧入口和展开后的面板，手指移动距离不受缩放影响。")
                     adjustment("面板透明度", $transparency, DockLimits.transparencyRange, 0.05,
                                "\(Int((DockLimits.transparency(transparency)*100).rounded()))%")
-                        .help("向右拖动可看清下方内容。透明区域仍接收触控。")
-                    adjustment("底部间距", $lift, 4...160, 1, "\(Int(DockLimits.lift(lift))) pt")
+                        .help("调整触控区背景，文字和按钮保持清晰。透明区域仍接收触控。")
+                    if layout.hasPositions {
+                        LabeledContent("已自定义位置") {
+                            Button("移回屏幕下角") { layout.reset(positionsOnly: true) }
+                        }
+                    } else {
+                        adjustment("底部间距", $lift, 4...160, 1, "\(Int(DockLimits.lift(lift))) pt")
+                    }
                 }
                 Section {
                     adjustment("指针速度", $pointerSpeed, 0.4...1.8, 0.1, String(format: "%.1f×", DockLimits.pointer(pointerSpeed)))
@@ -210,6 +231,7 @@ private struct SettingsPane: View {
             .scrollContentBackground(.hidden)
             HStack {
                 Button("恢复本页默认值") {
+                    layout.reset()
                     sides = 0
                     lift = 10
                     scrollSpeed = 1
@@ -219,7 +241,7 @@ private struct SettingsPane: View {
                     doubleTapDrag = true
                     acceleration = DockLimits.defaultAcceleration
                     showHalo = true
-                }.disabled(sides == 0 && lift == 10 && pointerSpeed == 1 && scrollSpeed == 1 && showHalo &&
+                }.disabled(!layout.customized && sides == 0 && lift == 10 && pointerSpeed == 1 && scrollSpeed == 1 && showHalo &&
                            scale == 1 && transparency == 0 && acceleration == DockLimits.defaultAcceleration && doubleTapDrag)
                 Spacer()
                 Button("练习手势", action: tryIt).help("无需授权即可练习")

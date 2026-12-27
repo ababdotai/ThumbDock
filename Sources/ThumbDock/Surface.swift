@@ -1,7 +1,7 @@
 import AppKit
 import ThumbCore
 
-enum Tool: Int, CaseIterable {
+enum Tool: String, CaseIterable, Codable {
     case collapse, pad, reader, more, back, forward, zoomOut, zoomIn, rightClick, enter
     case pageUp, pageDown, top, bottom, leftSpace, rightSpace, mission, lastApp, prevTab, nextTab
     case settings, precision, swap
@@ -38,6 +38,9 @@ enum Tool: Int, CaseIterable {
 private final class PanelButton: NSButton {
     let tool: Tool
     private let tile: Bool
+    var excluded: Bool? { didSet { needsDisplay = true } }
+    var dropTarget = false { didSet { needsDisplay = true } }
+    var primary = false { didSet { if primary != oldValue { needsDisplay = true } } }
     var paging = false { didSet { needsDisplay = true } }
     var scale: CGFloat = 1
     private var hover: NSTrackingArea?
@@ -77,11 +80,10 @@ private final class PanelButton: NSButton {
     private func drawPagingButton() {
         let page = tool == .pageDown || tool == .pageUp
         let center = bounds.center
-        let primary = tool == .pageDown
         let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
         let fg: NSColor = primary ? .alternateSelectedControlTextColor : .labelColor
-        if page {
-            Ink.box(rect, 15 * scale, primary ? .selectedContentBackgroundColor : .controlBackgroundColor,
+        if page || primary {
+            Ink.box(rect, (page ? 15 : 11) * scale, primary ? .selectedContentBackgroundColor : .controlBackgroundColor,
                     primary ? nil : UIOptions.border, width: UIOptions.highContrast ? 1.25 : 0.55)
         }
         if isHighlighted || inside {
@@ -101,10 +103,38 @@ private final class PanelButton: NSButton {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
+        if let excluded {
+            let accent = NSColor.controlAccentColor
+            let frame = bounds.insetBy(dx: 2, dy: 2)
+            Ink.box(frame, 10, accent.withAlphaComponent(dropTarget ? 0.22 : 0.045),
+                    dropTarget ? accent : UIOptions.border, width: dropTarget ? 2 : 0.7)
+            let fg = excluded ? NSColor.secondaryLabelColor : .labelColor
+            let y = isFlipped ? -1.0 : 1.0
+            Ink.symbol(excluded ? "eye.slash" : tool.label.0, at: .init(x: frame.midX, y: frame.midY+y*8),
+                       size: 14, color: fg)
+            Ink.text(tool.label.1, at: .init(x: frame.midX, y: frame.midY-y*9), size: 11.5, color: fg)
+            return
+        }
         if paging { drawPagingButton(); return }
         let selected = tool == .precision && state == .on
-        if inside || isHighlighted || selected {
-            let color: NSColor = selected ? .controlAccentColor : .labelColor
+        if primary {
+            let fill = bounds.insetBy(dx: 3, dy: tile ? 3 : 5)
+            let radius = (tile ? 12.0 : 10.0)*scale
+            Ink.box(fill, radius, .selectedContentBackgroundColor)
+            if inside || isHighlighted {
+                Ink.box(fill, radius, NSColor.black.withAlphaComponent(isHighlighted ? 0.19 : 0.07))
+            }
+            if !tile {
+                let fg = NSColor.alternateSelectedControlTextColor
+                if title.isEmpty {
+                    Ink.symbol(tool.label.0, at: bounds.center, size: 15*scale, color: fg, weight: .semibold)
+                } else {
+                    Ink.text(title, at: bounds.center, size: max(12, 13*scale), color: fg, weight: .semibold)
+                }
+                return
+            }
+        } else if inside || isHighlighted || selected {
+            let color: NSColor = .labelColor
             Ink.box(bounds.insetBy(dx: 3, dy: 5), 11,
                     color.withAlphaComponent(isHighlighted ? 0.16 : selected ? 0.12 : 0.065))
         }
@@ -112,11 +142,11 @@ private final class PanelButton: NSButton {
         // NSButton's imageAbove places its image against the top edge of a
         // tall hit area. Keep both lines centered as one control instead.
         let center = bounds.center
-        let tint: NSColor = selected ? .controlAccentColor : .labelColor
+        let tint: NSColor = primary ? .alternateSelectedControlTextColor : .labelColor
         let up: CGFloat = isFlipped ? -1 : 1
         Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10*scale), size: 18*scale, color: tint)
         Ink.text(title, at: .init(x: center.x, y: center.y - up*14*scale), size: max(12,12*scale),
-                 weight: selected ? .medium : .regular)
+                 color: tint, weight: primary ? .semibold : selected ? .medium : .regular)
     }
 }
 
@@ -139,8 +169,16 @@ final class Surface: NSView {
     private var topY: CGFloat { expandedSize.height - topSize - (6 * scale).rounded() }
     private var edgeX: CGFloat { (7 * scale).rounded() }
     private var gap: CGFloat { max(8, (8 * scale).rounded()) }
+    var moving: Bool {
+        get { handle.moving }
+        set { handle.moving = newValue }
+    }
+    let arrangement: PanelLayout
+    var editingButtons = false { didSet { if oldValue != editingButtons { configure() } } }
+    private let hint = NSTextField(labelWithString: "")
+    private var showsMic: Bool { voiceVisible && !editingButtons }
     var voiceHit: CGRect {
-        guard voiceVisible else { return .null }
+        guard showsMic else { return .null }
         if mode == .collapse {
             return CGRect(x: side == .left ? handleSize : 0, y: 0, width: compactSize.width-handleSize, height: handleSize)
         }
@@ -150,6 +188,7 @@ final class Surface: NSView {
     static let expanded = CGSize(width: 312, height: 272)
     static let tabs: [Tool] = [.pad, .reader, .more]
     let side: Side
+    var toolsSide: Side { didSet { if oldValue != toolsSide && mode == .more { configure() } } }
     let material = PanelMaterial(frame: .zero)
     let segments = NSSegmentedControl(labels: tabs.map { $0.label.1 }, trackingMode: .selectOne,
                                       target: nil, action: nil)
@@ -187,7 +226,7 @@ final class Surface: NSView {
     var pendingNavigation: PadAction? { didSet { if oldValue != pendingNavigation { field.needsDisplay = true } } }
     var dragging = false { didSet { if oldValue != dragging { field.needsDisplay = true } } }
     var fullScroll = false { didSet { if oldValue != fullScroll { updateField() } } }
-    var training = false { didSet { if oldValue != training { updateField() } } }
+    var training = false { didSet { if oldValue != training { configure() } } }
     var precision = false { didSet { updatePrecision() } }
     var pressed: Tool? { didSet {
         if let oldValue { controls[oldValue]?.highlight(false) }
@@ -198,15 +237,21 @@ final class Surface: NSView {
     private var footerY: CGFloat { (4 * scale).rounded() }
     private var pageWidth: CGFloat { (112 * scale).rounded() }
     private var actionHeight: CGFloat { (54 * scale).rounded() }
-    private var actionY: CGFloat { topY - 2 - actionHeight }
+    private var contentTop: CGFloat { topY - (editingButtons ? 26 : 0) }
+    private var actionY: CGFloat { contentTop - 2 - actionHeight }
+    private func items(_ group: ButtonGroup) -> [Tool] {
+        arrangement.buttons(group, side: group == .tools ? toolsSide : side, editing: editingButtons || training)
+    }
     var pad: CGRect {
         let width = expandedSize.width - 2 * margin
         if mode == .reader {
-            let x = margin + (side == .left ? pageWidth + gap : 0)
-            return .init(x: x, y: margin, width: width - pageWidth - gap, height: actionY - gap - margin)
+            let reserved = items(.pages).isEmpty ? 0 : pageWidth + gap
+            let x = margin + (side == .left ? reserved : 0)
+            let top = items(.navigation).isEmpty ? contentTop - 4 : actionY - gap
+            return .init(x: x, y: margin, width: width - reserved, height: top - margin)
         }
-        let y = footerY + footerHeight + 2
-        return CGRect(x: margin, y: y, width: width, height: topY - 4 - y)
+        let y = items(.footer).isEmpty ? margin : footerY + footerHeight + 2
+        return CGRect(x: margin, y: y, width: width, height: contentTop - 4 - y)
     }
     var inputArea: CGRect { mode == .reader ? pad : pad.insetBy(dx: -8, dy: -2) }
     var rail: CGRect {
@@ -214,7 +259,7 @@ final class Surface: NSView {
         return CGRect(x: side == .left ? pad.minX : pad.maxX - width, y: pad.minY, width: width, height: pad.height)
     }
     private var tabFrame: CGRect {
-        let reserved = edgeX + topSize + 4 + (voiceVisible ? topSize+2 : 0)
+        let reserved = edgeX + topSize + 4 + (showsMic ? topSize+2 : 0)
         let inner = (13 * scale).rounded()
         return .init(x: side == .left ? reserved : inner, y: topY,
                      width: expandedSize.width-reserved-inner, height: topSize)
@@ -232,43 +277,55 @@ final class Surface: NSView {
                                         width: end-start, height: tabFrame.height)))
         }
         if mode == .more {
-            let quick: [Tool] = [.leftSpace, .mission, .rightSpace, .prevTab, .lastApp, .nextTab,
-                                 .settings, .precision, .swap]
+            let quick = items(.tools)
+            let cols = min(3, max(1, quick.count))
+            let rows = max(1, (quick.count + cols - 1)/cols)
             for (index, tool) in quick.enumerated() {
-                let x = CGFloat(index % 3), y = CGFloat(2 - index/3)
-                let width = (w - 2*gap)/3, height = (topY-2*gap)/3
+                let lastRow = index / cols == rows - 1
+                let indent = toolsSide == .right && lastRow ? rows * cols - quick.count : 0
+                let x = CGFloat(index % cols + indent), y = CGFloat(rows - 1 - index/cols)
+                let width = (w - 2*gap)/CGFloat(cols), height = (contentTop-2*gap)/CGFloat(rows)
                 let left = (x*width).rounded(), bottom = (y*height).rounded()
                 result.append((tool, CGRect(x: gap+left, y: gap+bottom,
                     width: ((x+1)*width).rounded()-left, height: ((y+1)*height).rounded()-bottom)))
             }
         } else if mode == .reader {
-            let actions: [Tool] = [.back, .forward, .top, .bottom]
-            let width = (w-2*margin-3*gap)/4
+            let actions = items(.navigation)
+            let count = CGFloat(max(1, actions.count))
+            let width = (w-2*margin-(count-1)*gap)/count
             for (i, tool) in actions.enumerated() {
                 result.append((tool, .init(x: margin + CGFloat(i)*(width+gap), y: actionY, width: width, height: actionHeight)))
             }
             let x = side == .left ? margin : w-margin-pageWidth
-            let h = (pad.height-gap)/2
-            result.append((.pageUp, .init(x: x, y: pad.maxY-h, width: pageWidth, height: h)))
-            result.append((.pageDown, .init(x: x, y: margin, width: pageWidth, height: h)))
+            let pages = items(.pages)
+            let h = pages.count == 2 ? (pad.height-gap)/2 : pad.height
+            for (i, tool) in pages.enumerated() {
+                result.append((tool, .init(x: x, y: pad.maxY-h-CGFloat(i)*(h+gap), width: pageWidth, height: h)))
+            }
         } else {
-            let footer: [Tool] = [.back, .forward, .zoomOut, .zoomIn, .rightClick, .enter]
-            let width = floor((w-2*gap)/6)
+            let footer = items(.footer)
+            let count = CGFloat(max(1, footer.count))
+            let width = floor((w-2*gap)/count)
             for (index, tool) in footer.enumerated() {
-                let slot = side == .right ? index : index < 4 ? index+2 : 5-index
-                result.append((tool, CGRect(x: w/2 + CGFloat(slot-3)*width, y: footerY, width: width, height: footerHeight)))
+                result.append((tool, CGRect(x: w/2 + (CGFloat(index)-count/2)*width, y: footerY, width: width, height: footerHeight)))
             }
         }
         return result
     }
 
-    init(side: Side) {
+    init(side: Side, arrangement: PanelLayout) {
+        self.arrangement = arrangement
         self.side = side
+        self.toolsSide = side
         super.init(frame: .init(origin: .zero, size: Self.compact))
         allowedTouchTypes = .direct
         addSubview(material)
+        hint.alignment = .center
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: 12, weight: .medium)
+        material.body.addSubview(hint)
         material.body.addSubview(handle)
-        handle.toolTip = "轻点打开触控板，向内横滑打开翻页，向上滑切换应用"
+        handle.toolTip = "轻点打开触控板，滑动选择快捷操作。长按至出现移动图标后拖动入口。"
         field.toolTip = "侧边竖条可滚动，轻点竖条可切换全板滚动"
         material.body.addSubview(microphone)
         micDivider.boxType = .separator
@@ -296,7 +353,7 @@ final class Surface: NSView {
         capture.captures = { [weak self] point in self?.control(at: point) == nil }
         capture.attach(to: self)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(side == .left ? "左下角" : "右下角")
+        setAccessibilityLabel(side == .left ? "左侧入口" : "右侧入口")
         configure()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -307,13 +364,31 @@ final class Surface: NSView {
         let selected = Self.tabs[segments.selectedSegment]
         if selected != mode { onAction?(selected) }
     }
-    @objc private func command(_ sender: PanelButton) { onAction?(sender.tool) }
+    @objc private func command(_ sender: PanelButton) {
+        recordButton(sender.tool)
+        onAction?(sender.tool)
+    }
+    func recordButton(_ tool: Tool) {
+        guard !editingButtons, !training, controls[tool] != nil, tool != .collapse else { return }
+        arrangement.record(tool, mode: mode)
+        updatePrimary()
+    }
+    var primaryTools: Set<Tool> { Set(controls.compactMap { $0.value.primary ? $0.key : nil }) }
+    private func updatePrimary() {
+        let primary = editingButtons ? nil : arrangement.primary(in: mode, visible: Set(controls.keys), training: training)
+        for (tool, button) in controls {
+            button.primary = tool == primary
+        }
+    }
 
     func button(for tool: Tool) -> NSButton? { controls[tool] }
     private func control(at p: CGPoint) -> NSControl? {
         guard mode != .collapse else { return nil }
         if segments.frame.contains(p) { return segments }
-        return controls.values.first { $0.frame.contains(p) }
+        // A native NSButton enters synchronous mouse tracking. The grip and
+        // editable tiles need the whole stream, including drags outside bounds.
+        if editingButtons { return nil }
+        return controls.values.first { $0.tool != .collapse && $0.frame.contains(p) }
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let p = convert(point, from: superview)
@@ -322,16 +397,32 @@ final class Surface: NSView {
     }
     // A physical trackpad delivers a secondary mouse event, not direct touches.
     override func rightMouseDown(with event: NSEvent) {
-        guard mode == .pad, inputArea.contains(convert(event.locationInWindow, from: nil)),
+        guard !editingButtons, mode == .pad, inputArea.contains(convert(event.locationInWindow, from: nil)),
               event.cgEvent?.getIntegerValueField(.eventSourceUserData) != ContactRecognizer.tag
             else { return }
         onAction?(.rightClick)
     }
-    private func configure() {
+    func previewSwap(_ source: Tool, at point: CGPoint, delta: CGPoint) {
+        guard let button = controls[source], let group = ButtonGroup.group(for: source, mode: mode),
+              let origin = buttons.first(where: { $0.0 == source })?.1 else { return }
+        for (tool, frame) in buttons where group.tools.contains(tool) {
+            controls[tool]?.dropTarget = tool != source && frame.contains(point)
+        }
+        if material.body.subviews.last !== button {
+            material.body.addSubview(button, positioned: .above, relativeTo: nil)
+        }
+        button.frame = PanelLayout.constrain(origin.offsetBy(dx: delta.x, dy: delta.y), to: bounds)
+        button.alphaValue = 0.8
+    }
+    func configure() {
         let compact = mode == .collapse
         handle.isHidden = !compact
         handle.active = false
-        microphone.isHidden = !voiceVisible
+        microphone.isHidden = !showsMic
+        let empty = mode == .more && items(.tools).isEmpty
+        hint.isHidden = !editingButtons && !empty
+        hint.stringValue = empty ? "在菜单栏「自定义按钮…」中恢复按钮" : "拖动换位 · 轻点隐藏或显示 · 点 ✓ 完成"
+        hint.frame = CGRect(x: 0, y: empty ? topY / 2 - 12 : contentTop, width: expandedSize.width, height: 24)
         micDivider.isHidden = !compact || !voiceVisible
         segments.isHidden = compact
         segments.selectedSegment = Self.tabs.firstIndex(of: mode) ?? 0
@@ -363,9 +454,28 @@ final class Surface: NSView {
                 }
             }
             button.frame = frame
+            button.alphaValue = 1
+            button.dropTarget = false
+            button.excluded = nil
+            if tool == .collapse {
+                let symbol = editingButtons ? "checkmark.circle.fill" : tool.label.0
+                button.image = Ink.icon(symbol, (editingButtons ? 21 : 15) * scale)
+                button.toolTip = editingButtons ? "完成编辑" : "轻点收起，拖动可移动面板"
+                button.setAccessibilityLabel(editingButtons ? "完成编辑" : "收起")
+                button.contentTintColor = editingButtons ? .controlAccentColor : .labelColor
+            } else if editingButtons, let group = ButtonGroup.group(for: tool, mode: mode) {
+                let hidden = arrangement.hidden(tool, in: group)
+                button.excluded = hidden
+                button.toolTip = (hidden ? "显示" : "隐藏") + tool.label.1
+                button.setAccessibilityLabel(button.toolTip)
+            } else {
+                button.toolTip = tool.label.1
+                button.setAccessibilityLabel(tool.label.1)
+            }
         }
         for (i, line) in separators.enumerated() {
-            line.isHidden = compact || (mode == .reader && i == 1)
+            line.isHidden = compact || editingButtons || (mode == .reader && (i == 1 || items(.navigation).count != 4))
+                || (mode == .more && items(.tools).count != 9) || (mode == .pad && items(.footer).count != 6)
             let w = expandedSize.width
             if mode == .reader {
                 line.frame = .init(x: w/2, y: actionY + 10*scale, width: 1, height: actionHeight-20*scale)
@@ -377,12 +487,13 @@ final class Surface: NSView {
                 line.frame = .init(x: x, y: footerY+footerHeight*0.3, width: 1, height: footerHeight*0.4)
             }
         }
+        updatePrimary()
         updatePrecision()
         updateField()
         needsLayout = true
     }
     private func updatePrecision() {
-        if let b = controls[.precision] {
+        if !editingButtons, let b = controls[.precision] {
             b.state = precision ? .on : .off
             b.title = precision ? "恢复速度" : "精细定位"
             b.toolTip = precision ? "关闭精细定位，恢复指针速度" : "降低指针速度，便于点按小目标"
@@ -410,6 +521,7 @@ final class Surface: NSView {
             microphone.frame = voiceHit
         }
         field.frame = pad
+        material.field = field.isHidden ? nil : pad
         let h = min(topSize, max(28, segments.intrinsicContentSize.height))
         segments.frame = CGRect(x: tabFrame.minX, y: round(tabFrame.midY - h/2), width: tabFrame.width, height: h)
     }
@@ -463,6 +575,7 @@ private final class MicControl: NSView {
 }
 
 private final class Handle: NSView {
+    var moving = false { didSet { needsDisplay = true } }
     var onOpen: (() -> Void)?
     var active = false { didSet { if active != oldValue { needsDisplay = true } } }
     override init(frame: NSRect) {
@@ -470,7 +583,7 @@ private final class Handle: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("打开触控板")
-        setAccessibilityHelp("向内横滑打开翻页，向上滑切换应用。")
+        setAccessibilityHelp("滑动选择快捷操作。长按后拖动入口。")
     }
     required init?(coder: NSCoder) { fatalError() }
     override func accessibilityPerformPress() -> Bool {
@@ -479,6 +592,6 @@ private final class Handle: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         if active { Ink.circle(bounds.center, 21.5, NSColor.labelColor.withAlphaComponent(0.09)) }
-        Ink.symbol("hand.tap", at: bounds.center, size: 19 * bounds.height / 44, color: .labelColor, weight: .medium)
+        Ink.symbol(moving ? "arrow.up.and.down.and.arrow.left.and.right" : "hand.tap", at: bounds.center, size: 19 * bounds.height / 44, color: .labelColor, weight: .medium)
     }
 }

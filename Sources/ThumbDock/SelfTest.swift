@@ -271,6 +271,7 @@ extension App {
             try await nativeClick(.collapse)
             try check(dock.mode == .collapse && log.events.count == 2, "\(side) native collapse sends no input")
             try checkScaledLayout(dock)
+            try await checkCustomLayout(dock, log)
         }
         let testDock = preferred
         func micEvent(_ state: NSGestureRecognizer.State) {
@@ -425,31 +426,103 @@ extension App {
         try await checkPermissionGuide()
         try checkContextMenu()
         try checkTransparency()
+        try checkPrimaryButtons()
         print("All window and event checks passed")
     }
 
     private func checkTransparency() throws {
-        defer { guide.onTransparency(0); docks.forEach { $0.show(.collapse) } }
+        let original = UIOptions.testingAccessibility
+        defer {
+            UIOptions.testingAccessibility = original
+            guide.onTransparency(0)
+            docks.forEach { $0.show(.collapse) }
+        }
+        UIOptions.testingAccessibility = true
+        guide.onTransparency(0.85)
+        guard docks.allSatisfy({ $0.surface.material.glassOpacity == 1 }) else {
+            throw CheckFailure(step: "reduce transparency overrides the slider")
+        }
+        UIOptions.testingAccessibility = false
         for mode in [Tool.collapse, .pad, .reader, .more] {
             for dock in docks {
                 dock.show(mode)
                 dock.surface.fullScroll = mode == .pad
             }
             let before = docks.map { $0.panel.frame }
-            for value in [0.50, 0.85, 0.20, 0.0] {
+            for value in [0.45, 0.85, 0.20, 0.0] {
                 guide.onTransparency(value)
                 for (i, dock) in docks.enumerated() {
                     dock.surface.onHover?(true)
-                    guard abs(dock.panel.alphaValue - (1-value)) < 0.006,
-                          abs(dock.popup.alphaValue - (1-value)) < 0.006,
+                    let material = dock.surface.material
+                    let opacity = UIOptions.opaque ? 1 : 1 - value
+                    let field: CGRect? = (mode == .pad || mode == .reader) ? dock.surface.pad : nil
+                    guard dock.panel.alphaValue == 1, dock.popup.alphaValue == 1, material.body.alphaValue == 1,
+                          material.body.subviews.allSatisfy({ $0.alphaValue == 1 }),
+                          abs(material.glassOpacity - opacity) < 0.006, material.field == field,
+                          dock.fan.transparency == value, value < 0.45 || material.backingOpacity >= 0.8,
                           dock.mode == mode, dock.panel.frame == before[i],
                           dock.surface.fullScroll == (mode == .pad) else { throw CheckFailure(step: "live opacity") }
                     dock.surface.onHover?(false)
                 }
             }
         }
-        print("PASS live opacity on both sides, all modes and fans, including hover, geometry and full-scroll retention")
+        print("PASS clear foreground, protected controls, live background transparency and opaque accessibility mode")
     }
+    private func checkPrimaryButtons() throws {
+        for side in Side.allCases {
+            let model = PanelLayout(defaults: nil)
+            let view = Surface(side: side, arrangement: model)
+            let failure = CheckFailure(step: "\(side) primary action")
+            for (mode, expected) in [(Tool.pad, Tool.enter), (.reader, .pageDown), (.more, .settings)] {
+                view.mode = mode
+                guard view.primaryTools == [expected] else { throw failure }
+                view.editingButtons = true
+                guard view.primaryTools.isEmpty else { throw failure }
+                view.editingButtons = false
+            }
+            model.edit(.mission, in: .tools, swapWith: .lastApp, side: side)
+            view.configure()
+            let tools = ButtonGroup.tools.tools
+            for tool in tools where tool != .settings {
+                let frames = view.buttons.filter { tools.contains($0.0) }.map(\.1)
+                guard let settings = view.button(for: .settings)?.frame,
+                      frames.allSatisfy({ $0.minY >= settings.minY }),
+                      frames.allSatisfy({ side == .left ? $0.minX >= settings.minX : $0.maxX <= settings.maxX }),
+                      view.primaryTools == [.settings] else { throw failure }
+                model.edit(tool, in: .tools)
+                view.configure()
+            }
+            model.edit(.settings, in: .tools)
+            view.configure()
+            guard view.primaryTools.isEmpty else { throw failure }
+            model.reset()
+            model.edit(.settings, in: .tools, swapWith: .mission, side: side)
+            view.configure()
+            guard view.button(for: .settings)?.frame.midY == view.button(for: .leftSpace)?.frame.midY else { throw failure }
+            model.reset()
+            view.configure()
+            let first = view.button(for: .settings)?.frame.midX
+            view.toolsSide = side == .left ? .right : .left
+            guard let first, let second = view.button(for: .settings)?.frame.midX,
+                  side == .left ? first < second : first > second else { throw failure }
+            view.mode = .pad
+            for _ in 0..<2 { view.recordButton(.back) }
+            guard view.primaryTools == [.enter] else { throw failure }
+            view.training = true
+            view.recordButton(.back)
+            view.training = false
+            guard view.primaryTools == [.enter] else { throw failure }
+            view.button(for: .back)?.performClick(nil)
+            guard view.primaryTools == [.back] else { throw failure }
+            view.mode = .reader
+            guard view.primaryTools == [.pageDown] else { throw failure }
+            model.edit(.back, in: .footer)
+            view.mode = .pad
+            guard view.primaryTools == [.enter] else { throw failure }
+        }
+        print("PASS per-tab primary actions, usage, hidden commands, practice isolation and mirrored Settings")
+    }
+
     private func checkContextMenu() throws {
         let tracker = ContextMenuSession(scheduled: false)
         let log = EventRecorder()
@@ -508,6 +581,122 @@ extension App {
         }
     }
 
+    private func checkCustomLayout(_ dock: CornerDock, _ log: EventRecorder) async throws {
+        let surface = dock.surface
+        let side = dock.side
+        let initial = dock.panel.frame
+        let focus = NSApp.keyWindow
+        let failure = CheckFailure(step: "\(side) custom layout")
+        guard let area = dock.panel.screen?.visibleFrame else { throw failure }
+        defer { layout.reset(); dock.show(.collapse) }
+        log.events.removeAll()
+        func send(_ state: NSGestureRecognizer.State, _ p: CGPoint) {
+            dock.input(state, points: state == .ended ? [] : [p], location: p,
+                       time: ProcessInfo.processInfo.systemUptime, direct: true)
+        }
+        func button(_ tool: Tool) throws -> CGPoint {
+            guard let r = surface.buttons.first(where: { $0.0 == tool })?.1 else { throw failure }
+            return r.center
+        }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: dock.panel.windowNumber,
+                    context: nil, eventNumber: 31, clickCount: 1, pressure: 1) else { throw failure }
+            dock.panel.sendEvent(event)
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        let handle = surface.launcherCenter
+        send(.began, handle)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        guard surface.moving && !dock.popup.isVisible else { throw failure }
+        send(.changed, CGPoint(x: handle.x+side.sign*60, y: handle.y+40))
+        send(.ended, handle)
+        let entry = dock.panel.frame
+        guard entry == initial.offsetBy(dx: side.sign*60, dy: 40), dock.mode == .collapse else { throw failure }
+        send(.began, handle)
+        send(.ended, handle)
+        let before = dock.panel.frame
+        let grip = try button(.collapse)
+        let next = CGPoint(x: grip.x+side.sign*45, y: grip.y+33)
+        send(.began, grip)
+        send(.changed, next)
+        send(.cancelled, grip)
+        guard dock.panel.frame == before else { throw failure }
+        try await mouse(.leftMouseDown, grip)
+        try await mouse(.leftMouseDragged, next)
+        try await mouse(.leftMouseUp, grip)
+        let moved = dock.panel.frame
+        guard moved == before.offsetBy(dx: side.sign*45, dy: 33), dock.mode == .pad else {
+            throw CheckFailure(step: "\(side) native panel drag \(moved) from \(before)")
+        }
+        dock.show(.collapse)
+        guard dock.panel.frame == entry else { throw failure }
+        dock.show(.pad)
+        guard dock.panel.frame == moved else { throw failure }
+        guide.onCustomize()
+        guard surface.editingButtons, surface.voiceHit.isNull else { throw failure }
+        let enter = try button(.enter), back = try button(.back)
+        try await mouse(.leftMouseDown, enter)
+        try await mouse(.leftMouseDragged, back)
+        try await mouse(.leftMouseUp, back)
+        guard try button(.enter) == back, try button(.back) == enter else {
+            throw CheckFailure(step: "\(side) native swap in layout editor")
+        }
+        send(.began, back)
+        send(.ended, back)
+        send(.began, surface.pad.center)
+        send(.ended, surface.pad.center)
+        let done = try button(.collapse)
+        send(.began, done)
+        send(.ended, done)
+        guard !surface.editingButtons, surface.button(for: .enter) == nil, surface.button(for: .back) != nil,
+              log.events.isEmpty, NSApp.keyWindow === focus else { throw failure }
+        guide.onCustomize()
+        send(.began, back)
+        send(.ended, back)
+        guide.onCustomize()
+        guard try button(.enter) == back else { throw failure }
+        for group in ButtonGroup.allCases {
+            for tool in group.tools { layout.edit(tool, in: group) }
+        }
+        for mode in [Tool.pad, .reader, .more] {
+            dock.show(mode)
+            guard surface.buttons.count == 4, area.contains(dock.panel.frame) else { throw failure }
+            if mode != .more && surface.inputArea.contains(surface.pad.center) == false { throw failure }
+        }
+        layout.reset(positionsOnly: true)
+        guard !layout.hasPositions, layout.customized, surface.buttons.count == 4 else { throw failure }
+        layout.reset()
+        guard surface.button(for: .settings) != nil, log.events.isEmpty else { throw failure }
+        dock.show(.collapse)
+        guard dock.panel.frame == initial else { throw failure }
+        let edge = CGRect(x: side == .left ? area.maxX - initial.width : area.minX, y: area.maxY - initial.height,
+                          width: initial.width, height: initial.height)
+        layout.move(edge, in: area, side: side, compact: true)
+        send(.began, handle)
+        let down = CGPoint(x: handle.x, y: handle.y-60)
+        send(.changed, down)
+        guard dock.fan.downward, dock.fan.side != side, dock.fan.choice == .switchApp else { throw failure }
+        send(.cancelled, down)
+        let narrow = CGRect(x: -680, y: -30, width: 677, height: 411)
+        let resized = layout.frame(in: narrow, size: surface.expandedSize, side: side, compact: false, lift: 10)
+        guard narrow.contains(resized), resized.maxY == narrow.maxY else { throw failure }
+        func choose(_ title: String) throws {
+            let menu = NSMenu()
+            menuNeedsUpdate(menu)
+            guard let index = menu.items.firstIndex(where: { $0.title == title }) else { throw failure }
+            menu.performActionForItem(at: index)
+        }
+        try choose("隐藏悬浮按钮")
+        guard docks.allSatisfy({ !$0.panel.isVisible }) else { throw failure }
+        try choose("显示悬浮按钮")
+        guard dock.panel.isVisible, dock.panel.frame == edge else { throw failure }
+        try choose("移回屏幕下角")
+        guard dock.panel.frame == initial, log.events.isEmpty else { throw failure }
+        print("PASS", side, "edge fan, display resizing, hide/show and menu recovery")
+        print("PASS", side, "move entry and panel, cancel drag, swap, hide, restore, focus and input isolation")
+    }
+
     private func checkScaledLayout(_ dock: CornerDock) throws {
         let saved = dock.preferences
         defer { dock.preferences = saved; dock.show(.collapse) }
@@ -525,7 +714,7 @@ extension App {
                           !rects.dropFirst(i+1).contains(where: { $0.intersects(r) }) else { throw failure }
                 }
                 for (tool, r) in buttons where !Surface.tabs.contains(tool) {
-                    guard let b = surface.button(for: tool), b.frame == r, surface.hitTest(r.center) === b else { throw failure }
+                    guard let b = surface.button(for: tool), b.frame == r, surface.hitTest(r.center) === (tool == .collapse ? surface : b) else { throw failure }
                 }
                 if mode == .reader {
                     guard let prev = surface.button(for: .pageUp), let next = surface.button(for: .pageDown),
