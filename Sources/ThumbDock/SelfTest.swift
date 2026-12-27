@@ -8,6 +8,16 @@ final class EventRecorder {
 
 private struct CheckFailure: Error { let step: String }
 
+/// Exercise AppKit's recognizer without giving the system an actual drag.
+@MainActor private final class PermissionDragProbe: NSObject {
+    var items: [NSDraggingItem] = []
+    @objc func capture(_ pan: NSPanGestureRecognizer) {
+        if let view = pan.view as? AppDragSource, pan.state == .began {
+            items.append(view.fileItem(at: pan.location(in: view)))
+        }
+    }
+}
+
 extension App {
     /// Use the actual AppKit windows, drawing code and Quartz event constructor.
     /// In self-test mode no input is posted to the system and no settings are changed.
@@ -157,10 +167,20 @@ extension App {
                       "\(side) double-tap drag drops once without opening the target")
             let other = CGPoint(x: mid.x + 51, y: mid.y - 15)
             log.events.removeAll()
-            event(.began, [mid, other]); event(.ended, [mid])
-            try check(log.types.isEmpty, "first two-finger tap waits for a possible repeat")
+            var contacts = DirectContacts()
+            contacts.update(id: 10, location: mid, lifted: false)
+            event(.began, contacts.points)
+            contacts.update(id: 21, location: other, lifted: false)
+            event(.changed, contacts.points, 0.035)
+            contacts.update(id: 10, location: mid, lifted: true)
+            event(.changed, contacts.points, 0.04)
+            contacts.update(id: 21, location: other, lifted: true)
+            event(.ended, [other])
+            try check(contacts.points.isEmpty && log.types == [.rightMouseDown, .rightMouseUp] &&
+                      log.events.allSatisfy { $0.getIntegerValueField(.mouseEventButtonNumber) == 1 } &&
+                      !dock.engine.needsTick, "\(side) staggered two-finger tap emits a right click immediately")
             event(.began, [mid, other], 0.10); event(.ended, [mid])
-            try check(log.types == [.rightMouseDown, .rightMouseUp], "\(side) two-finger secondary click")
+            try check(log.types == [.rightMouseDown, .rightMouseUp], "\(side) no duplicate secondary click")
             log.events.removeAll()
             event(.began, [mid])
             event(.changed, [mid], 0.44)
@@ -209,6 +229,20 @@ extension App {
             }
             try check(dock.mode == .pad, "\(side) NSPanel → gesture recognizer → pad")
             try verifyControls()
+            log.events.removeAll()
+            let keyBefore = NSApp.keyWindow
+            try await nativeClick(.enter)
+            try check(log.types == [.keyDown, .keyUp] && NSApp.keyWindow === keyBefore &&
+                      log.events.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == 36 && $0.flags.isEmpty },
+                      "\(side) Return sends a single unmodified key pair while preserving focus")
+            log.events.removeAll()
+            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: dock.surface.pad.center, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: dock.panel.windowNumber,
+                        context: nil, eventNumber: 43, clickCount: 1, pressure: 1)!
+                dock.panel.sendEvent(event)
+            }
+            try check(log.types == [.rightMouseDown, .rightMouseUp], "\(side) trackpad secondary mouse event reaches virtual pointer")
             log.events.removeAll()
             let expandedVoice = dock.surface.voiceHit.center
             tap(expandedVoice)
@@ -388,6 +422,7 @@ extension App {
         dock.surface.refreshAppearance()
         try check(guide.lesson.progress == 1 && UIOptions.opaque && UIOptions.highContrast, "reduced motion, transparency and contrast")
         try await checkAccessChanges()
+        try await checkPermissionGuide()
         try checkContextMenu()
         try checkTransparency()
         print("All window and event checks passed")
@@ -505,6 +540,169 @@ extension App {
             }
         }
         print("PASS", dock.side, "all 16 sizes, four modes, 44 pt targets, mirrored page keys and live hit testing")
+    }
+
+    private func checkPermissionGuide() async throws {
+        func check(_ condition: Bool, _ name: String) throws {
+            guard condition else { throw CheckFailure(step: name) }
+            print("PASS", name)
+        }
+        func source(in view: NSView) -> AppDragSource? {
+            if let drag = view as? AppDragSource { return drag }
+            for child in view.subviews {
+                if let drag = source(in: child) { return drag }
+            }
+            return nil
+        }
+        var allowed = false
+        var opened: [URL] = []
+        var acceptsURL = true
+        let log = EventRecorder()
+        let current = Bundle.main.bundleURL
+        let url = current.pathExtension == "app" ? current :
+            URL(fileURLWithPath: "/测试路径/This Version/ThumbDock.app", isDirectory: true)
+        let app = App(testTransport: { log.events.append($0) }, testAccess: { AccessState(post: allowed) },
+                      testAppURL: url, testOpen: { opened.append($0); return acceptsURL })
+        app.configure()
+        let panel = app.permissions
+        var trusted = false
+        var launches = 0
+        panel.trusted = { trusted }
+        panel.onRestart = { launches += 1 }
+        let menu = NSMenu()
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            board.releaseGlobally()
+            app.docks.forEach { $0.hide() }
+            panel.window?.close()
+        }
+        app.menuNeedsUpdate(menu)
+        try check(menu.items.first?.title == "需要辅助功能权限…" && menu.items.first?.image != nil
+                  && panel.window == nil && opened.isEmpty, "permission item first, no prompt on menu open")
+        menu.performActionForItem(at: 0)
+        try await Task.sleep(nanoseconds: 110_000_000)
+        guard let w = panel.window, let root = w.contentView, let drag = source(in: root) else {
+            throw CheckFailure(step: "menu action or drag area")
+        }
+        try check(opened == [PermissionGuide.settingsURL] && w.isVisible && !w.hidesOnDeactivate &&
+                  w.level == .floating && w.styleMask.contains(.nonactivatingPanel),
+                  "permission guide opens only on request and stays visible without activating")
+        try check(drag.bounds.width >= 270 && drag.bounds.height >= 76 && drag.acceptsFirstMouse(for: nil)
+                  && drag.allowedTouchTypes.contains(.direct)
+                  && drag.gestureRecognizers.contains { $0 is NSPanGestureRecognizer && $0.allowedTouchTypes.contains(.direct) }
+                  && root.hitTest(drag.convert(drag.bounds.center, to: root.superview)) === drag,
+                  "whole drag tile receives the first contact, mouse and direct touch")
+        let probe = PermissionDragProbe()
+        guard let pan = drag.gestureRecognizers.first(where: { $0 is NSPanGestureRecognizer })
+            else { throw CheckFailure(step: "drag recognizer") }
+        pan.target = probe
+        pan.action = #selector(PermissionDragProbe.capture(_:))
+        let center = drag.convert(drag.bounds.center, to: nil)
+        let time = ProcessInfo.processInfo.systemUptime
+        for (i, type) in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp].enumerated() {
+            let p = NSPoint(x: center.x + CGFloat(i*18), y: center.y)
+            guard let event = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [],
+                    timestamp: time+Double(i)*0.025, windowNumber: w.windowNumber, context: nil,
+                    eventNumber: 9, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+                else { throw CheckFailure(step: "local gesture event") }
+            w.sendEvent(event)
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        try check(probe.items.count == 1, "first mouse drag on the card creates one app item")
+        let item = probe.items[0]
+        guard let writer = item.item as? NSPasteboardWriting, board.writeObjects([writer]),
+              let file = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.first as? URL
+            else { throw CheckFailure(step: "drag file URL pasteboard round trip") }
+        try check(file.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path &&
+                  board.types?.contains(.fileURL) == true, "drag exports the running application URL as public.file-url")
+        drag.finished(false)
+        try check(panel.message == .drag && !app.access.state.post, "cancelled drop keeps guide available")
+        drag.finished(true)
+        try check(panel.message == .dropped && !app.access.state.post, "accepted drop is not treated as authorization")
+        panel.copyPath(to: board)
+        try check(board.string(forType: .string) == file.path && panel.message == .copied,
+                  "manual add copies the same unescaped path to a private test pasteboard")
+        acceptsURL = false
+        app.guide.onPermission()
+        try check(panel.window === w && opened.count == 2 && panel.message == .manual,
+                  "General and menu reuse one window, with a fallback when the URL fails")
+        acceptsURL = true
+        panel.present()
+        func tick(_ n: Int) {
+            for _ in 0..<n { app.access.refresh(); app.access.onPoll() }
+        }
+        panel.didDrop(true)
+        tick(8)
+        try check(launches == 0 && panel.remaining == nil, "drag and timeout alone never restart")
+        trusted = true
+        tick(1)
+        try check(panel.remaining == 5, "new trust with blocked posting starts five-second countdown")
+        panel.cancelRestart()
+        tick(8)
+        try check(launches == 0 && panel.remaining == nil, "cancelled countdown stays cancelled")
+        panel.present()
+        tick(6)
+        try check(launches == 0 && panel.remaining == nil, "pre-existing trust does not imply restart")
+        trusted = false; tick(1); trusted = true; tick(1)
+        panel.window?.close()
+        tick(7)
+        try check(panel.window == nil && launches == 0, "closing the guide stops the pending restart")
+        panel.present()
+        try await Task.sleep(nanoseconds: 90_000_000)
+        trusted = false; tick(1); trusted = true; tick(4)
+        trusted = false; tick(3)
+        try check(panel.remaining == nil && launches == 0, "trust withdrawn cancels countdown")
+        trusted = true; tick(2)
+        allowed = true; tick(8)
+        panel.restart()
+        try check(panel.message == .ready && launches == 0, "posting starts working before countdown: no restart")
+        allowed = false; trusted = false; tick(1)
+        panel.present()
+        trusted = true; tick(6)
+        panel.restart(); tick(8)
+        try check(launches == 1 && panel.message == .restarting, "automatic restart is single flight")
+        panel.restartFailed()
+        try check(panel.message == .restartFailed, "failed launch leaves original instance usable")
+        panel.safeToRestart = { false }
+        panel.restart()
+        try check(launches == 1 && panel.message == .busy, "restart deferred while editing")
+        panel.safeToRestart = { true }
+        panel.restart(); panel.restart()
+        try check(launches == 2, "manual restart works once when a trust change cannot be seen")
+        panel.restartFailed()
+        let beforeResult = opened.count
+        panel.showRestartResult()
+        trusted = false; tick(2); trusted = true; tick(8)
+        try check(launches == 2 && panel.message == .stillDenied && opened.count == beforeResult,
+                  "no restart loop or settings jump if new instance still lacks permission")
+        for screen in [CGRect(x: -1660, y: -500, width: 1660, height: 860),
+                       CGRect(x: 0,y: 28,width: 930,height: 612)] {
+            let size = w.frame.size
+            for x in [screen.minX, screen.maxX-800, screen.midX-400] {
+                let settings = CGRect(x: x, y: screen.minY-50, width: 800, height: 690)
+                let frame = CGRect(origin: PermissionGuide.origin(size: size, visible: screen, settings: settings), size: size)
+                try check(screen.contains(frame) && (frame.maxX <= settings.minX + 380 ||
+                          frame.minX >= settings.maxX),
+                          "guide keeps switches reachable on narrow and offset displays")
+            }
+        }
+        allowed = true
+        app.menuNeedsUpdate(menu)
+        try check(panel.message == .ready && !menu.items.contains { $0.title.contains("权限") },
+                  "real preflight state, not drag completion, controls menu visibility")
+        app.guide.onPermission()
+        try check(opened.count == beforeResult, "a stale permission action cannot open Settings after grant")
+        allowed = false
+        app.access.refresh()
+        try check(panel.message == .drag, "revocation cancels pending success dismissal")
+        allowed = true
+        app.access.refresh()
+        try await Task.sleep(nanoseconds: 1_360_000_000)
+        try check(panel.window == nil && log.events.isEmpty, "guide closes after success without posting any input")
+        allowed = false
+        app.menuNeedsUpdate(menu)
+        try check(menu.items.first?.title == "需要辅助功能权限…" && panel.window == nil,
+                  "revocation restores menu entry without reopening guide")
     }
 
     private func checkAccessChanges() async throws {

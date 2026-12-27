@@ -64,9 +64,12 @@ extension NSScreen {
         wheel = .init()
         if reader { endMenu() }
         selectingMenu = contextMenu?.resume() == true
-        let actual = CGEvent(source: nil)?.location ?? .zero
-        let covered = isCovered(desktop.flip(actual))
-        if direct && !covered && !selectingMenu { pointer = actual }
+        // A local test transport has a private pointer. Do not pick up the
+        // user's real mouse position between events in its simulated window.
+        if testTransport == nil, direct, !selectingMenu,
+           let actual = CGEvent(source: nil)?.location, !isCovered(desktop.flip(actual)) {
+            pointer = actual
+        }
         if pointer == nil || !desktop.screens.contains(where: { $0.contains(pointer!) }) {
             let screen = NSScreen.touchTarget?.visibleFrame ?? .zero
             pointer = desktop.flip(CGPoint(x: screen.midX, y: screen.midY))
@@ -242,6 +245,7 @@ extension NSScreen {
         case .forward: (key, flags) = (30, .maskCommand)    // Cmd ]
         case .zoomIn: (key, flags) = (24, .maskCommand)
         case .zoomOut: (key, flags) = (27, .maskCommand)
+        case .enter: (key, flags) = (36, []) // Return, not keypad Enter
         case .pageUp: (key, flags) = (116, [])
         case .pageDown: (key, flags) = (121, [])
         case .top: (key, flags) = (115, [])

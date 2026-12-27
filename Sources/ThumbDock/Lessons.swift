@@ -16,7 +16,7 @@ enum Lesson: Int, CaseIterable, Identifiable {
     var tip: String {
         switch self {
         case .corner: return "轻点打开触控板。按住向屏幕中央横滑打开翻页，上滑切换应用。滑回原位可取消。"
-        case .pointer: return "滑动移动指针，轻点一次或两次即可单击或双击。指针太快时，在“通用”调低指针速度或加速。"
+        case .pointer: return "滑动移动指针，轻点一次或两次即可单击或双击。底栏的“回车”会向当前应用发送回车键。"
         case .drag: return "轻点一次，第二次按稳片刻后再拖动。也可长按约 0.4 秒再拖。可在通用中关闭双击按住拖移。"
         case .scroll: return "在外侧竖条上滑动以滚动。轻点竖条后，整块触控板都能滚动。再点一次恢复指针。"
         case .reader: return "靠手边的两个大按钮用于翻页。连续滚动区上滑看下文，下滑回看，松手即停。横滑可返回或前进。"

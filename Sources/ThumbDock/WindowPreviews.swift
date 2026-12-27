@@ -42,6 +42,16 @@ extension App {
             docks.forEach { $0.hide() }
         }
         let lite = ProcessInfo.processInfo.arguments.contains("--quick")
+        let restricted = App(testTransport: { _ in }, testAccess: { AccessState(post: false) },
+                             testAppURL: directory.appendingPathComponent("ThumbDock.app"), testOpen: { _ in true })
+        if let image = NSImage(contentsOf: directory.appendingPathComponent("icon-256.png")) {
+            restricted.permissions.icon = image
+        }
+        restricted.configure()
+        var trust = false
+        restricted.permissions.trusted = { trust }
+        restricted.docks.forEach { $0.hide() }
+        defer { restricted.permissions.window?.close(); restricted.guide.close() }
         for (id, style) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
             NSApp.appearance = NSAppearance(named: style)
             let dock = docks.first { $0.side == .right }!
@@ -60,6 +70,20 @@ extension App {
             window.orderFrontRegardless()
             try await Task.sleep(nanoseconds: 380_000_000)
             try await picture(window, "general")
+            restricted.guide.show()
+            trust = false
+            restricted.guide.onPermission()
+            if let general = restricted.guide.window, let help = restricted.permissions.window {
+                general.appearance = NSApp.appearance
+                help.appearance = NSApp.appearance
+                try await picture(general, "access")
+                try await picture(help, "permission")
+                trust = true
+                restricted.permissions.poll()
+                try await picture(help, "restart")
+                help.close()
+                restricted.guide.close()
+            } else { throw WindowPreviews.Failure.unavailableWindow }
             guide.show(.voice)
             try await picture(window, "voice")
             if !lite && id == "light" {

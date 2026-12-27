@@ -130,7 +130,8 @@ import ThumbCore
             try expect(state.moved > moves && actual.x > center.x && actual.x < center.x+110 &&
                        abs(actual.y-center.y) < 20, "接收窗口未确认指针移动")
             proof.append("移动")
-            try press(.click)
+            try touch(.began, mid)
+            try touch(.ended, mid)
             try await wait(0.18)
             try expect(state.presses == 1 && state.releases == 1, "点击未配对")
             proof.append("点击")

@@ -32,7 +32,7 @@ public final class GestureEngine {
         return readingOffset.x < 0 ? .back : .forward
     }
     public var needsTick: Bool {
-        momentum != nil || (phase == .pending && holdToDrag) || readerMoving || pendingSecondary != nil
+        momentum != nil || (phase == .pending && holdToDrag) || readerMoving
     }
 
     private enum Phase {
@@ -54,8 +54,8 @@ public final class GestureEngine {
     private var lastTap: (point: CGPoint, time: TimeInterval)?
     private var secondContact = false
     private var mayGrabOnSecond = false
-    private var pendingSecondary: (center: CGPoint, until: TimeInterval)?
-    private var previousSecondary: (center: CGPoint, until: TimeInterval)?
+    private var lastSecondary: (center: CGPoint, time: TimeInterval)?
+    private var firstTravel: CGFloat = 0
     private var repeatedPair = false
     private var lastStep = CGPoint.zero
     private var speed: CGFloat = 0
@@ -78,8 +78,7 @@ public final class GestureEngine {
         }
         guard let point = points.first else { return finish(at: time) }
         if phase == .idle {
-            previousSecondary = pendingSecondary
-            pendingSecondary = nil
+            firstTravel = 0
             repeatedPair = false
             stoppedMomentum = momentum != nil
             momentum = nil
@@ -115,7 +114,7 @@ public final class GestureEngine {
             last = point
             return []
         case .finishingTap:
-            if distance(point, last) > 5 { phase = .blocked }
+            if distance(point, last) > 8 { phase = .blocked }
             return []
         case .panning:
             // 仅在最后一指抬起时启动惯性。留下一指停住时自然耗尽速度。
@@ -131,6 +130,7 @@ public final class GestureEngine {
         }
 
         let displacement = delta(point, origin)
+        firstTravel = max(firstTravel, length(displacement))
         if mode == .reader && !rail {
             let wasMoving = readerMoving
             readingOffset = displacement
@@ -208,9 +208,13 @@ public final class GestureEngine {
         case .twoPending:
             // 方向锁定后不再切换，防止斜向滚动夹杂缩放快捷键。
             let translation = distance(center, origin)
-            if abs(span - gap) > max(5, translation * 1.25) {
+            if abs(span - gap) > 10 { mayRightClick = false }
+            // Do not lock into a pinch on tremor that cannot even produce
+            // one zoom step. A deliberate pinch still wins over translation.
+            if abs(span - gap) > max(7, translation * 1.25) &&
+                (span >= gap * 1.18 || span <= gap / 1.18) {
                 phase = .pinching
-            } else if translation > 4 {
+            } else if translation > 7 {
                 phase = .panning
             } else { return [] }
         case .pinching, .panning:
@@ -220,10 +224,14 @@ public final class GestureEngine {
             return []
         default:
             let release = isDragging
-            mayRightClick = phase == .pending
-            if let previousSecondary {
-                repeatedPair = started <= previousSecondary.until && distance(previousSecondary.center, center) <= 38
+            let earlyDrift = phase == .moving && time - started <= 0.12 && firstTravel <= 8
+            mayRightClick = mode == .pointer && (phase == .pending || earlyDrift)
+            if let lastSecondary {
+                let interval = started - lastSecondary.time
+                repeatedPair = interval >= 0 && interval <= min(0.45, max(0.25, doubleTapInterval))
+                    && distance(lastSecondary.center, center) <= 42
             }
+            lastSecondary = nil
             phase = .twoPending
             readingOffset = .zero
             velocity = .zero
@@ -288,11 +296,11 @@ public final class GestureEngine {
             return [.dragEnd]
         case .twoPending, .finishingTap:
             guard mayRightClick && time - started < holdDelay else { return [] }
-            if repeatedPair { return [.rightClick] }
-            // Wait until a second pair has had time to arrive. The two taps
-            // must not open a menu and immediately dismiss it again.
-            pendingSecondary = (origin, time + min(0.32, max(0.22, doubleTapInterval)))
-            return []
+            // Dispatch on lift, before the next contact can cancel the tap.
+            // Suppress the second pair of a double tap, not the first.
+            if repeatedPair { return [] }
+            lastSecondary = (origin, time)
+            return [.rightClick]
         case .panning, .finishingPan, .scrolling:
             startCoasting(at: time)
         case .navigating:
@@ -305,10 +313,6 @@ public final class GestureEngine {
 
     public func tick(time: TimeInterval) -> [PadAction] {
         guard time.isFinite else { return cancel() }
-        if let pendingSecondary, time >= pendingSecondary.until {
-            self.pendingSecondary = nil
-            return [.rightClick]
-        }
         if readerMoving {
             let dt = min(0.05, time - readAt)
             guard dt > 0 else { return [] }
@@ -338,8 +342,7 @@ public final class GestureEngine {
         readingOffset = .zero
         lastTap = nil
         momentum = nil
-        pendingSecondary = nil
-        previousSecondary = nil
+        lastSecondary = nil
         repeatedPair = false
         mayGrabOnSecond = false
         return release ? [.dragEnd] : []

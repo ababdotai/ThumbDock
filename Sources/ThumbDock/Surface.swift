@@ -2,7 +2,7 @@ import AppKit
 import ThumbCore
 
 enum Tool: Int, CaseIterable {
-    case collapse, pad, reader, more, back, forward, zoomOut, zoomIn, rightClick, click
+    case collapse, pad, reader, more, back, forward, zoomOut, zoomIn, rightClick, enter
     case pageUp, pageDown, top, bottom, leftSpace, rightSpace, mission, lastApp, prevTab, nextTab
     case settings, precision, swap
 
@@ -17,7 +17,7 @@ enum Tool: Int, CaseIterable {
         case .zoomOut: return ("minus.magnifyingglass", "缩小")
         case .zoomIn: return ("plus.magnifyingglass", "放大")
         case .rightClick: return ("computermouse", "右键")
-        case .click: return ("cursorarrow.click", "点按")
+        case .enter: return ("return", "回车")
         case .pageUp: return ("chevron.up", "上一页")
         case .pageDown: return ("chevron.down", "下一页")
         case .top: return ("arrow.up.to.line", "顶部")
@@ -47,7 +47,7 @@ private final class PanelButton: NSButton {
         self.tile = tile
         super.init(frame: .zero)
         let (symbol, name) = tool.label
-        let useText = [.click, .rightClick, .pageUp, .pageDown].contains(tool)
+        let useText = [.enter, .rightClick, .pageUp, .pageDown].contains(tool)
         setButtonType(.momentaryChange)
         isBordered = false
         bezelStyle = .regularSquare
@@ -252,7 +252,7 @@ final class Surface: NSView {
             result.append((.pageUp, .init(x: x, y: pad.maxY-h, width: pageWidth, height: h)))
             result.append((.pageDown, .init(x: x, y: margin, width: pageWidth, height: h)))
         } else {
-            let footer: [Tool] = [.back, .forward, .zoomOut, .zoomIn, .rightClick, .click]
+            let footer: [Tool] = [.back, .forward, .zoomOut, .zoomIn, .rightClick, .enter]
             let width = floor((w-2*gap)/6)
             for (index, tool) in footer.enumerated() {
                 let slot = side == .right ? index : index < 4 ? index+2 : 5-index
@@ -320,6 +320,13 @@ final class Surface: NSView {
         guard !isHidden, bounds.contains(p) else { return nil }
         return control(at: p) ?? self
     }
+    // A physical trackpad delivers a secondary mouse event, not direct touches.
+    override func rightMouseDown(with event: NSEvent) {
+        guard mode == .pad, inputArea.contains(convert(event.locationInWindow, from: nil)),
+              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != ContactRecognizer.tag
+            else { return }
+        onAction?(.rightClick)
+    }
     private func configure() {
         let compact = mode == .collapse
         handle.isHidden = !compact
@@ -351,7 +358,7 @@ final class Surface: NSView {
             button.paging = mode == .reader && tool != .collapse
             if !button.paging && mode != .more {
                 button.font = .systemFont(ofSize: max(12, 13 * scale), weight: .medium)
-                if ![.click, .rightClick].contains(tool) {
+                if ![.enter, .rightClick].contains(tool) {
                     button.image = Ink.icon(tool.label.0, 15 * scale, description: tool.label.1)
                 }
             }

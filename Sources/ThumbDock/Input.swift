@@ -1,7 +1,25 @@
 import AppKit
 import ThumbCore
 
+/// Preserve a stationary finger across callbacks that only report a changed
+/// contact. NSTouch instances are transient, their identity is stable until lift.
+struct DirectContacts {
+    private var active: [AnyHashable: CGPoint] = [:]
+    private var order: [AnyHashable] = []
+    var points: [CGPoint] { order.compactMap { active[$0] } }
+    mutating func update(id: AnyHashable, location: CGPoint, lifted: Bool) {
+        if lifted {
+            active.removeValue(forKey: id)
+            order.removeAll { $0 == id }
+        } else {
+            if active[id] == nil { order.append(id) }
+            active[id] = location
+        }
+    }
+}
+
 final class ContactRecognizer: NSGestureRecognizer, NSGestureRecognizerDelegate {
+    private var contacts = DirectContacts()
     private(set) var points = [CGPoint]() // local points
     private(set) var direct = false
     private(set) var time: TimeInterval = 0
@@ -37,13 +55,18 @@ final class ContactRecognizer: NSGestureRecognizer, NSGestureRecognizerDelegate 
         guard let view else { return cancel() }
         direct = true
         time = event.timestamp
-        let touches = event.touches(matching: .touching, in: view).filter { $0.type == .direct }
-        points = touches.map { $0.location(in: view) }
+        let touches = event.touches(matching: .any, in: view).filter { $0.type == .direct }
+        guard !touches.isEmpty else { return cancel() }
+        for touch in touches {
+            guard touch.phase != .cancelled, let identity = touch.identity as? AnyHashable else { return cancel() }
+            contacts.update(id: identity, location: touch.location(in: view), lifted: touch.phase == .ended)
+        }
+        points = contacts.points
         if let first = points.first {
             lastPosition = view.convert(first, to: nil)
             state = state == .possible ? .began : .changed
         } else {
-            if let end = event.touches(matching: .ended, in: view).first(where: { $0.type == .direct }) {
+            if let end = touches.first(where: { $0.phase == .ended }) {
                 lastPosition = view.convert(end.location(in: view), to: nil)
             }
             state = state == .possible ? .failed : .ended
@@ -62,11 +85,13 @@ final class ContactRecognizer: NSGestureRecognizer, NSGestureRecognizerDelegate 
         state = next
     }
     private func cancel() {
+        contacts = DirectContacts()
         points.removeAll()
         state = state == .possible ? .failed : .cancelled
     }
     override func reset() {
         super.reset()
+        contacts = DirectContacts()
         direct = false
         points.removeAll()
         lastPosition = .zero

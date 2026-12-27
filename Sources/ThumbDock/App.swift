@@ -6,6 +6,7 @@ import ThumbCore
     let docks = Side.allCases.map { CornerDock(side: $0) }
     let guide: Guide
     let access: AccessModel
+    let permissions: PermissionGuide
     private var lastPanelMode: Tool = .pad
     private var lastScroll = false
     private var lastFront: pid_t?
@@ -30,12 +31,15 @@ import ThumbCore
         return docks.first { $0.side == side }!
     }
 
-    init(testTransport: ((CGEvent) -> Void)? = nil, testAccess: (() -> AccessState)? = nil) {
+    init(testTransport: ((CGEvent) -> Void)? = nil, testAccess: (() -> AccessState)? = nil,
+         testAppURL: URL? = nil, testOpen: ((URL) -> Bool)? = nil) {
         output = Output(testTransport: testTransport)
         voiceOutput = VoiceOutput(output)
         testing = testTransport != nil
         voices = VoiceProfiles(defaults: testing ? nil : .standard)
         access = AccessModel(probe: testing ? (testAccess ?? { AccessState(post: true) }) : nil)
+        permissions = PermissionGuide(access: access, url: testAppURL ?? Bundle.main.bundleURL,
+                                      testOpen: testing ? (testOpen ?? { _ in false }) : nil)
         guide = Guide(voices: voices, access: access)
         super.init()
         defaults.register(defaults: ["sides": 0, "pointerSpeed": 1.0, "scrollSpeed": 1.0, "lift": 10.0,
@@ -43,6 +47,15 @@ import ThumbCore
                                     "panelTransparency": 0.0, "pointerAcceleration": DockLimits.defaultAcceleration])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if !testing, let pid = PermissionRelaunch.predecessor {
+            Task { @MainActor in
+                guard await PermissionRelaunch.waitForExit(of: pid) else { NSApp.terminate(nil); return }
+                self.paused = CommandLine.arguments.contains(PermissionRelaunch.keepHidden)
+                self.configure()
+                self.permissions.showRestartResult()
+            }
+            return
+        }
         configure()
         guard !testing else { return }
         if CommandLine.arguments.contains("--settings") {
@@ -52,8 +65,30 @@ import ThumbCore
     func configure() {
         guard !configured else { return }
         configured = true
-        access.onChange = { [weak self] in self?.cancelAll() }
+        access.onChange = { [weak self] in
+            self?.cancelAll()
+            self?.permissions.permissionChanged()
+            self?.updateMenuStatus()
+        }
+        guide.onPermission = { [weak self] in self?.showPermissionGuide() }
+        access.onPoll = { [weak self] in self?.permissions.poll() }
+        permissions.safeToRestart = { [weak self] in
+            guard let self else { return false }
+            return !self.inPractice && self.voices.edit == nil && self.voices.trial.empty &&
+                self.currentPress == nil && !self.output.held
+        }
         if !testing {
+            permissions.onRestart = { [weak self] in
+                guard let self else { return }
+                self.cancelAll()
+                Task { @MainActor in
+                    if await PermissionRelaunch.startReplacement(hidden: self.paused) {
+                        NSApp.terminate(nil)
+                    } else {
+                        self.permissions.restartFailed()
+                    }
+                }
+            }
             access.start()
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             self.item = item
@@ -61,7 +96,7 @@ import ThumbCore
             img?.isTemplate = true
             img?.size = .init(width: 18, height: 18)
             item.button?.image = img
-            item.button?.toolTip = "ThumbDock · 单手触控"
+            updateMenuStatus()
             let menu = NSMenu()
             menu.delegate = self
             item.menu = menu
@@ -136,6 +171,7 @@ import ThumbCore
         refresh()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard configured else { return false }
         showGuide()
         return true
     }
@@ -147,7 +183,11 @@ import ThumbCore
     func applicationDidBecomeActive(_ notification: Notification) {
         if configured && !testing { access.refresh() }
     }
-    func applicationWillTerminate(_ notification: Notification) { access.stop(); cancelAll() }
+    func applicationWillTerminate(_ notification: Notification) {
+        access.stop()
+        permissions.window?.close()
+        cancelAll()
+    }
 
     @objc func cancelAll() {
         docks.forEach { $0.cancel() }
@@ -246,9 +286,9 @@ import ThumbCore
             if inPractice { practice.changedMode(.pad) }
             expand(dock, .pad)
         case .settings: showGuide()
-        case .click, .rightClick:
+        case .rightClick:
             guard dock.prepare(direct, false) else { return }
-            dock.onOutput([tool == .click ? .click(count: 1) : .rightClick])
+            dock.onOutput([.rightClick])
         default:
             guard canSend() else { return }
             if inPractice { practice.shortcut(tool) }
@@ -315,6 +355,16 @@ import ThumbCore
     @objc private func openPad() { expand(preferred, .pad) }
     @objc private func openReader() { expand(preferred, .reader) }
     @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func showPermissionGuide() {
+        guard !access.refresh() else { return }
+        cancelAll()
+        permissions.present()
+    }
+    private func updateMenuStatus() {
+        let label = access.state.post ? "ThumbDock · 单手触控" : "ThumbDock · 需要辅助功能权限"
+        item?.button?.toolTip = label
+        item?.button?.setAccessibilityLabel(label)
+    }
     func menuNeedsUpdate(_ menu: NSMenu) {
         cancelAll()
         menu.removeAllItems()
@@ -323,6 +373,10 @@ import ThumbCore
             entry.target = self
             entry.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
             menu.addItem(entry)
+        }
+        if !access.refresh() {
+            add("需要辅助功能权限…", #selector(showPermissionGuide), "exclamationmark.triangle.fill")
+            menu.addItem(.separator())
         }
         if !paused {
             add("触控板", #selector(openPad), "cursorarrow")

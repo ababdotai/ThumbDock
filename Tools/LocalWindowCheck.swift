@@ -6,6 +6,9 @@ import ThumbCore
 // changes permissions or forwards input to the user's apps.
 private final class TestPage: NSTextView {
     var moves = 0, clicks = [Int](), releases = 0, zoom = 0
+    var rightDown = 0, rightUp = 0
+    override func rightMouseDown(with event: NSEvent) { rightDown += 1 }
+    override func rightMouseUp(with event: NSEvent) { rightUp += 1 }
     var anchor: CGPoint?
     var dragDistance: CGFloat = 0
     override func mouseMoved(with event: NSEvent) { moves += 1 }
@@ -66,17 +69,27 @@ private final class TestPage: NSTextView {
         precondition(event.getIntegerValueField(.eventSourceUserData) == ProbeState.tag)
         guard let converted = NSEvent(cgEvent: event) else { exit(2) }
         switch event.type {
-        case .keyDown:
-            down += 1
-            if !window.performKeyEquivalent(with: converted) { window.sendEvent(converted) }
-        case .keyUp: up += 1; window.sendEvent(converted)
+        case .keyDown, .keyUp:
+            if event.type == .keyDown { down += 1 } else { up += 1 }
+            // Local CGEvents have no destination window. Bind Return to the
+            // test editor without modifying key code, text, or modifiers.
+            if converted.keyCode == 36 {
+                let local = NSEvent.keyEvent(with: converted.type, location: .zero,
+                    modifierFlags: converted.modifierFlags, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: converted.characters ?? "",
+                    charactersIgnoringModifiers: converted.charactersIgnoringModifiers ?? "",
+                    isARepeat: false, keyCode: converted.keyCode)!
+                window.sendEvent(local)
+            } else if event.type == .keyUp || !window.performKeyEquivalent(with: converted) {
+                window.sendEvent(converted)
+            }
         case .flagsChanged:
             modifiers += converted.modifierFlags.contains(.command) ? 1 : -1
             window.sendEvent(converted)
         case .scrollWheel:
             scrollEvents += 1
             scroll.scrollWheel(with: converted)
-        case .mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+        case .mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown, .rightMouseUp:
             // Translate the collected point into this document's local coordinate
             // system. There is no global cursor positioning in this fixture.
             let p = event.location
@@ -97,6 +110,8 @@ private final class TestPage: NSTextView {
             case .leftMouseDown: page.mouseDown(with: local)
             case .leftMouseDragged: page.mouseDragged(with: local)
             case .leftMouseUp: page.mouseUp(with: local)
+            case .rightMouseDown: page.rightMouseDown(with: local)
+            case .rightMouseUp: page.rightMouseUp(with: local)
             default: exit(7)
             }
         default: exit(4)
@@ -173,7 +188,7 @@ private final class TestPage: NSTextView {
         check(offset == 0 && down == up, "上页 \(y) → \(offset) pt")
         app.expand(dock, .pad)
         app.output.verifying = true
-        app.output.positionForCheck(CGEvent(source: nil)?.location ?? CGPoint(x: 500, y: 380))
+        app.output.positionForCheck(NSScreen.desktop.flip(window.frame.center))
         let start = received
         touch(.began, mid)
         await pause(90)
@@ -237,6 +252,23 @@ private final class TestPage: NSTextView {
         }
         app.cancelAll()
         await localPopup()
+        let center = dock.surface.pad.center
+        let pair = [center, CGPoint(x: center.x+53, y: center.y)]
+        for _ in 0..<2 {
+            dock.input(.began, points: pair, location: center, time: ProcessInfo.processInfo.systemUptime, direct: true)
+            await pause(47)
+            touch(.ended, center)
+            check(page.rightDown == 1 && page.rightUp == 1, "two-finger tap gives one immediate pair; repeat suppressed")
+        }
+        page.isEditable = true
+        page.isRichText = false
+        page.string = "AB"
+        page.setSelectedRange(NSRange(location: 1, length: 0))
+        await pause(100)
+        let previous = up
+        press(.enter)
+        await pause(80)
+        check(page.string == "A\nB" && down == previous+1 && up == down, "Return inserts one newline and releases")
         print("LOCAL-ONLY PASS. No event posting, physical touch or microphone.")
         exit(0)
     }

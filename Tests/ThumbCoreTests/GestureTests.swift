@@ -227,12 +227,12 @@ struct GestureTests {
     @Test func rightTapCanLiftTogetherOrStaggered() {
         let pad = GestureEngine()
         pad.pair(.zero, p(55), 0)
-        #expect(pad.lift(0.1).isEmpty && pad.needsTick)
+        #expect(pad.lift(0.1) == [.rightClick] && !pad.needsTick)
         #expect(pad.tick(time: 0.19).isEmpty)
         pad.finger(.zero, 0.3)
         pad.pair(.zero, p(55), 0.33)
         #expect(pad.finger(p(55), 0.37).isEmpty)
-        #expect(pad.lift(0.4) == [.rightClick])
+        #expect(pad.lift(0.4).isEmpty)
         #expect(pad.tick(time: 0.9).isEmpty && !pad.needsTick)
         pad.pair(.zero, p(55), 0.6)
         pad.finger(p(55), 0.67)
@@ -420,13 +420,31 @@ func precisionAndPointerExtremes(_ value: Double) throws {
     #expect(DockLimits.layoutScale(.nan) == 1.25)
 }
 
-@Test func singlePairWaitsThenOpensOneMenu() {
+@Test func singlePairFiresOnLiftBeforeAnImmediateNewTouch() {
     let pad = GestureEngine()
     pad.pair(.zero, p(38), 0)
-    #expect(pad.lift(0.04).isEmpty)
+    #expect(pad.lift(0.04) == [.rightClick])
+    pad.finger(p(60), 0.07)
+    #expect(pad.finger(p(82), 0.10).move != nil)
+    #expect(pad.lift(0.13).isEmpty)
     #expect(pad.tick(time: 0.15).isEmpty)
-    #expect(pad.tick(time: 0.37) == [.rightClick])
+    #expect(pad.tick(time: 0.37).isEmpty)
     #expect(!pad.needsTick && pad.tick(time: 0.48).isEmpty)
+}
+
+@Test func twoFingerTapToleratesLandingDriftAndStaggeredLift() {
+    let pad = GestureEngine()
+    pad.finger(p(10), 0)
+    pad.finger(p(14), 0.025)
+    pad.pair(p(15), p(75), 0.05)
+    #expect(pad.pair(p(17,4),p(83,4),0.085).isEmpty)
+    pad.finger(p(83,4), 0.10)
+    pad.finger(p(86,5), 0.13)
+    #expect(pad.lift(0.15) == [.rightClick])
+    pad.finger(p(10), 0.8)
+    pad.finger(p(30), 0.83)
+    pad.pair(p(30), p(85), 0.85)
+    #expect(pad.lift(0.9).isEmpty)
 }
 
 @Test func cancelledOrPanningSecondPairNeverPostsAStaleMenu() {

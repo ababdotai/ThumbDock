@@ -27,6 +27,7 @@ private final class PreferencesTabs: NSTabViewController {
     var onChange: () -> Void = {}
     var onTransparency: (Double) -> Void = { _ in }
     var onPractice: (Bool) -> Void = { _ in }
+    var onPermission: () -> Void = {}
     init(voices: VoiceProfiles, access: AccessModel) {
         self.access = access
         self.voices = voices
@@ -45,6 +46,7 @@ private final class PreferencesTabs: NSTabViewController {
         let general = SettingsPane(changed: { [weak self] in self?.onChange() },
                                    transparencyChanged: { [weak self] in self?.onTransparency($0) },
                                    access: access,
+                                   grant: { [weak self] in self?.onPermission() },
                                    tryIt: { [weak self] in self?.practiceMode(.drag) })
         let gestures = GesturePane(model: lesson, voices: voices, tryIt: { [weak self] topic in
             guard let self else { return }
@@ -158,6 +160,7 @@ private struct SettingsPane: View {
     let changed: () -> Void
     let transparencyChanged: (Double) -> Void
     @ObservedObject var access: AccessModel
+    let grant: () -> Void
     let tryIt: () -> Void
 
     var body: some View {
@@ -165,9 +168,17 @@ private struct SettingsPane: View {
             Form {
                 if !access.state.post {
                     Section {
-                        LabeledContent("尚未允许控制其他应用") {
-                            Button("系统设置…") { access.openSettings() }
-                        }
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("需要辅助功能权限").fontWeight(.medium)
+                                Text("允许后才能移动指针、翻页和发送快捷键。")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("去设置…", action: grant).controlSize(.large).buttonStyle(.borderedProminent)
+                        }.frame(minHeight: 44)
                     }
                 }
                 Section {

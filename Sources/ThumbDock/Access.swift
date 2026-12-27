@@ -21,6 +21,7 @@ struct AccessState: Equatable {
     private let read: () -> AccessState
     private var timer: Timer?
     var onChange: () -> Void = {}
+    var onPoll: () -> Void = {}
     init(probe: (() -> AccessState)? = nil) {
         read = probe ?? AccessState.read
         state = read()
@@ -28,7 +29,10 @@ struct AccessState: Equatable {
     func start() {
         stop()
         let watcher = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.refresh() }
+            MainActor.assumeIsolated {
+                self?.refresh()
+                self?.onPoll()
+            }
         }
         timer = watcher
         RunLoop.main.add(watcher, forMode: .common)
@@ -41,11 +45,5 @@ struct AccessState: Equatable {
             onChange()
         }
         return result.post
-    }
-    func openSettings() {
-        guard !refresh(),
-              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        else { return }
-        NSWorkspace.shared.open(url)
     }
 }
