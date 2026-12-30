@@ -10,7 +10,7 @@ enum ButtonGroup: String, CaseIterable {
         case .footer: return [.back, .forward, .zoomOut, .zoomIn, .rightClick, .enter]
         case .navigation: return [.back, .forward, .top, .bottom]
         case .pages: return [.pageUp, .pageDown]
-        case .tools: return [.leftSpace, .mission, .rightSpace, .prevTab, .lastApp, .nextTab, .settings, .precision, .swap]
+        case .tools: return [.leftSpace, .mission, .rightSpace, .prevTab, .lastApp, .nextTab, .settings, .precision, .quit]
         }
     }
     static func group(for tool: Tool, mode: Tool) -> Self? {
@@ -53,7 +53,7 @@ enum ButtonGroup: String, CaseIterable {
     // Keep only local totals per tab. Halve older counts periodically so a
     // change in habit can surface without storing a history of taps.
     func record(_ tool: Tool, mode: Tool) {
-        guard ButtonGroup.group(for: tool, mode: mode) != nil else { return }
+        guard tool != .quit, ButtonGroup.group(for: tool, mode: mode) != nil else { return }
         var tab = counts[mode.rawValue, default: [:]]
         if tab.values.contains(where: { $0 >= 32 }) { tab = tab.mapValues { $0 / 2 } }
         tab[tool.rawValue, default: 0] += 1
@@ -65,7 +65,8 @@ enum ButtonGroup: String, CaseIterable {
         switch mode {
         case .pad: candidates = [.enter, .rightClick, .back, .forward, .zoomIn, .zoomOut]
         case .reader: candidates = [.pageDown, .pageUp, .top, .bottom, .back, .forward]
-        case .more: candidates = [.settings, .precision, .swap, .lastApp, .mission, .nextTab, .prevTab, .leftSpace, .rightSpace]
+        // Never promote Quit to the primary action, including from old usage counts.
+        case .more: candidates = [.settings, .precision, .lastApp, .mission, .nextTab, .prevTab, .leftSpace, .rightSpace]
         default: return nil
         }
         let tab = counts[mode.rawValue, default: [:]]

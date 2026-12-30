@@ -4,7 +4,9 @@ import ThumbCore
 enum Tool: String, CaseIterable, Codable {
     case collapse, pad, reader, more, back, forward, zoomOut, zoomIn, rightClick, enter
     case pageUp, pageDown, top, bottom, leftSpace, rightSpace, mission, lastApp, prevTab, nextTab
-    case settings, precision, swap
+    case settings, precision
+    // Keep the old layout key so custom positions and hidden buttons survive upgrades.
+    case quit = "swap"
 
     var label: (String, String) {
         switch self {
@@ -30,7 +32,7 @@ enum Tool: String, CaseIterable, Codable {
         case .nextTab: return ("chevron.forward.square", uiText("Next Tab", "下一标签"))
         case .settings: return ("gearshape", uiText("Settings", "设置"))
         case .precision: return ("scope", uiText("Precision", "精细定位"))
-        case .swap: return ("arrow.left.arrow.right", uiText("Swap Sides", "移到对侧"))
+        case .quit: return ("power", uiText("Quit", "退出"))
         }
     }
 }
@@ -157,7 +159,8 @@ private final class PanelButton: NSButton {
         let center = bounds.center
         let tint: NSColor = primary ? .alternateSelectedControlTextColor : .labelColor
         let up: CGFloat = isFlipped ? -1 : 1
-        Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10*scale), size: 18*scale, color: tint)
+        Ink.symbol(tool.label.0, at: .init(x: center.x, y: center.y + up*10*scale), size: 18*scale,
+                   color: tool == .quit ? .systemRed : tint)
         Ink.text(title, at: .init(x: center.x, y: center.y - up*14*scale), size: max(12,12*scale),
                  color: tint, weight: primary ? .semibold : selected ? .medium : .regular, maxWidth: bounds.width - 8)
     }
@@ -502,8 +505,9 @@ final class Surface: NSView {
                 button.toolTip = (hidden ? uiText("Show ", "显示") : uiText("Hide ", "隐藏")) + tool.label.1
                 button.setAccessibilityLabel(button.toolTip)
             } else {
-                button.toolTip = tool.label.1
-                button.setAccessibilityLabel(tool.label.1)
+                let label = tool == .quit ? uiText("Quit ThumbDock", "退出 ThumbDock") : tool.label.1
+                button.toolTip = label
+                button.setAccessibilityLabel(label)
             }
         }
         for (i, line) in separators.enumerated() {

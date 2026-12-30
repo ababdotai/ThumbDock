@@ -8,8 +8,6 @@ import ThumbCore
     let guide: Guide
     let access: AccessModel
     let permissions: PermissionGuide
-    private var lastPanelMode: Tool = .pad
-    private var lastScroll = false
     private var lastFront: pid_t?
     let voices: VoiceProfiles
     let voiceOutput: VoiceOutput
@@ -299,10 +297,6 @@ import ThumbCore
         for other in docks where other !== dock && other.panel.isVisible && other.mode != .collapse {
             other.show(.collapse)
         }
-        if mode == .more && dock.mode != .more {
-            lastPanelMode = dock.mode == .reader ? .reader : .pad
-            lastScroll = dock.surface.fullScroll
-        }
         dock.show(mode)
     }
     private func command(_ tool: Tool, from dock: CornerDock, direct: Bool) {
@@ -319,15 +313,9 @@ import ThumbCore
             if inPractice { practice.changedMode(tool) }
             expand(dock, tool)
         case .more: expand(dock, .more)
-        case .swap:
-            guard let other = docks.first(where: { $0 !== dock }) else { return }
-            if showSides != 0 {
-                if inPractice { dock.hide() }
-                else { defaults.set(other.side.rawValue + 1, forKey: "sides"); refresh() }
-            }
-            lastSide = other.side
-            expand(other, lastPanelMode)
-            other.surface.fullScroll = lastPanelMode == .pad && lastScroll
+        case .quit:
+            if inPractice { practice.feedback(uiText("Simulated Quit", "已模拟退出")) }
+            else { quit() }
         case .precision:
             precision.toggle()
             docks.forEach { $0.surface.precision = precision }

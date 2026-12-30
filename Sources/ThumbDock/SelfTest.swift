@@ -362,6 +362,10 @@ extension App {
                   "practice accepts one 140 pt double-tap drag to the folder, no global output")
         practice.resetBoard()
         try check(!practice.succeeded, "practice restart")
+        expand(dock, .more)
+        guard let quitButton = dock.surface.button(for: .quit) else { throw CheckFailure(step: "missing Quit") }
+        quitButton.performClick(nil)
+        try check(practice.active && dock.mode == .more && log.events.isEmpty, "practice simulates Quit without exiting or sending keys")
         practice.close()
         try await drain()
         try check(!practice.active && !dock.surface.training && dock.mode == .collapse, "practice exit")
@@ -495,6 +499,8 @@ extension App {
         print("PASS clear foreground, protected controls, live background transparency and opaque accessibility mode")
     }
     private func checkPrimaryButtons() throws {
+        let legacy = try JSONDecoder().decode([Tool].self, from: Data(#"["swap","precision","settings"]"#.utf8))
+        guard legacy == [.quit, .precision, .settings] else { throw CheckFailure(step: "legacy tool layout") }
         for side in Side.allCases {
             let model = PanelLayout(defaults: nil)
             let view = Surface(side: side, arrangement: model)
@@ -506,6 +512,9 @@ extension App {
                 guard view.primaryTools.isEmpty else { throw failure }
                 view.editingButtons = false
             }
+            guard let quitButton = view.button(for: .quit), quitButton.title == uiText("Quit", "退出"),
+                  quitButton.accessibilityLabel() == uiText("Quit ThumbDock", "退出 ThumbDock"),
+                  model.primary(in: .more, visible: [.quit], training: false) == nil else { throw failure }
             model.edit(.mission, in: .tools, swapWith: .lastApp, side: side)
             view.configure()
             let tools = ButtonGroup.tools.tools
@@ -1018,23 +1027,30 @@ extension App {
         try check(trial.guide.window == nil && NSApp.keyWindow === keyWindow && dock.mode == .reader
                   && events.events.isEmpty,
                   "repeated denied page commands leave settings and focus unchanged")
+        trial.expand(dock, .more)
+        trial.guide.onCustomize()
+        guard let quit = dock.surface.button(for: .quit) else { throw CheckFailure(step: "edit Quit") }
+        quit.performClick(nil)
+        try check(trial.layout.hidden(.quit, in: .tools) && events.events.isEmpty, "editing Quit only hides it")
+        quit.performClick(nil)
+        trial.guide.onCustomize()
+        try check(dock.surface.button(for: .quit) != nil && !trial.layout.hidden(.quit, in: .tools),
+                  "Quit can be restored without input access")
+        trial.expand(dock, .reader)
         simulated = AccessState(post: true)
         trial.access.refresh()
         try check(events.events.isEmpty, "access restored without replaying stale pages")
-        next.performClick(nil)
+        dock.surface.button(for: .pageDown)?.performClick(nil)
         try check(events.types == [.keyDown, .keyUp] &&
                   events.events.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == 121 } &&
                   NSApp.keyWindow === keyWindow, "PostEvent granted: 下页 emits exactly one Page Down pair")
-        trial.expand(dock, .more)
-        dock.surface.button(for: .swap)?.performClick(nil)
         let left = trial.docks.first { $0 !== dock }!
-        try check(left.mode == .reader && dock.mode == .collapse, "switching hands retains reader")
-        trial.expand(left, .pad)
-        left.surface.fullScroll = true
-        trial.expand(left, .more)
-        left.surface.button(for: .swap)?.performClick(nil)
+        trial.expand(left, .reader)
+        try check(left.mode == .reader && dock.mode == .collapse, "opening the other side collapses the first panel")
+        trial.expand(dock, .pad)
+        dock.surface.fullScroll = true
         trial.applicationDidChangeScreenParameters(Notification(name: NSApplication.didChangeScreenParametersNotification))
-        try check(dock.mode == .pad && dock.surface.fullScroll && left.mode == .collapse, "hand and screen changes keep full scroll")
+        try check(dock.mode == .pad && dock.surface.fullScroll && left.mode == .collapse, "screen changes keep full scroll")
         trial.expand(dock, .pad)
         let mid = dock.surface.pad.center
         let time = ProcessInfo.processInfo.systemUptime
