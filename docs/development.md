@@ -18,6 +18,7 @@ open dist/ThumbDock.app
 - `--self-test` 在图形登录会话中启动本应用的窗口，回放模拟触点和本地 AppKit 事件。Quartz 事件只在内存中检查，不实际录音或向其他应用发送输入。这些检查无法代替真人触屏手感与第三方输入法实测。
 - 可用 `--self-test -interfaceLanguage en` 或 `--self-test -interfaceLanguage zh-Hans` 分别检查两种初始语言。自测还会在打开的窗口中来回切换，并核对面板、语音方案及按键释放。
 - `Tools/check-local-window.sh` 编译一个独立的回归工具。它将面板生成的事件转换到进程内的 AppKit 文档，检查翻页位移、命中位置、双击计数、拖动释放、停止滚动、组合键、焦点、标准菜单定位、双指右键和回车换行。这个测试使用自己的窗口和局部坐标，不会向系统发送事件。
+- 运行 `Tools/check-local-window.sh --cursor` 时，把指针停在屏幕中央的空白处。测试窗口会移到指针下方，核对系统实际显示的张手、握拳和移出恢复，以及前台焦点。此检查单独运行，不移动系统指针。后台光标使用未公开的 WindowServer 连接属性 `SetsCursorInBackground`，仅在拖动区悬停或鼠标拖动时对本进程启用。若系统不再支持，回退到 AppKit，后台可能仍显示箭头。
 - `Tools/check-relaunch.sh` 创建独立的测试应用，模拟权限状态变化并实际启动同一路径的替代进程。它检查旧进程退出和单实例恢复，不修改系统权限或重启正在使用的 ThumbDock。
 - 仅调试构建在自测且明确指定 `THUMBDOCK_PREVIEWS` 目录时，可以保存测试进程自己的窗口预览。发布版不包含该截图功能。
 

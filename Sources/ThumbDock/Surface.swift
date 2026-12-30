@@ -182,9 +182,10 @@ final class Surface: NSView {
     private var topY: CGFloat { expandedSize.height - topSize - (6 * scale).rounded() }
     private var edgeX: CGFloat { (7 * scale).rounded() }
     private var gap: CGFloat { max(8, (8 * scale).rounded()) }
-    var moving: Bool {
-        get { handle.moving }
-        set { handle.moving = newValue }
+    var moving: Bool { mouseDraggingPanel || handle.moving }
+    func canMovePanel(at point: CGPoint) -> Bool {
+        !training && !editingButtons && bounds.contains(point) && !voiceHit.contains(point)
+            && (mode == .collapse || point.y >= topY)
     }
     let arrangement: PanelLayout
     var editingButtons = false { didSet { if oldValue != editingButtons { configure() } } }
@@ -225,7 +226,9 @@ final class Surface: NSView {
     }
     private var controls: [Tool: PanelButton] = [:]
     private var separators: [NSBox] = []
-    private var hover: NSTrackingArea?
+    private var pointerInside = false
+    private var mouseDraggingPanel = false
+    private(set) var moveCursor: NSCursor?
     var onInput: ((ContactRecognizer) -> Void)?
     var onAction: ((Tool) -> Void)?
     var onHover: ((Bool) -> Void)?
@@ -332,6 +335,9 @@ final class Surface: NSView {
         self.toolsSide = side
         super.init(frame: .init(origin: .zero, size: Self.compact))
         allowedTouchTypes = .direct
+        // The panel stays non-key. Track movement even while another app is active.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseEnteredAndExited,
+                        .mouseMoved, .inVisibleRect], owner: self))
         addSubview(material)
         hint.alignment = .center
         hint.textColor = .secondaryLabelColor
@@ -368,10 +374,10 @@ final class Surface: NSView {
     func reloadLanguage() {
         controls.values.forEach { $0.removeFromSuperview() }
         controls.removeAll()
-        handle.toolTip = uiText("Tap for the trackpad or swipe for other tools. Hold until the move icon appears, then drag to reposition.", "轻点打开触控板，滑动选择快捷操作。长按至出现移动图标后拖动入口。")
+        handle.toolTip = uiText("Click to open the trackpad or drag to move. On the touchscreen, swipe for shortcuts or hold to move.", "点按打开触控板，拖动可移动入口。触屏滑动选择快捷操作，长按后拖动入口。")
         segments.setAccessibilityLabel(uiText("Panel mode", "操作模式"))
         handle.setAccessibilityLabel(uiText("Open Trackpad", "打开触控板"))
-        handle.setAccessibilityHelp(uiText("Swipe for other tools. Hold and drag to move.", "滑动选择快捷操作。长按后拖动入口。"))
+        handle.setAccessibilityHelp(handle.toolTip)
         microphone.setAccessibilityValue(microphone.active ? uiText("Pressed", "已按下") : uiText("Released", "已松开"))
         for (idx, tab) in Self.tabs.enumerated() {
             segments.setLabel(tab.label.1, forSegment: idx)
@@ -408,6 +414,9 @@ final class Surface: NSView {
     func button(for tool: Tool) -> NSButton? { controls[tool] }
     private func control(at p: CGPoint) -> NSControl? {
         guard mode != .collapse else { return nil }
+        // Track title-bar presses through release, so a drag across tabs
+        // moves the window without selecting a different tab.
+        if canMovePanel(at: p) { return nil }
         if segments.frame.contains(p) { return segments }
         // A native NSButton enters synchronous mouse tracking. The grip and
         // editable tiles need the whole stream, including drags outside bounds.
@@ -548,16 +557,42 @@ final class Surface: NSView {
         material.field = field.isHidden ? nil : pad
         let h = min(topSize, max(28, segments.intrinsicContentSize.height))
         segments.frame = CGRect(x: tabFrame.minX, y: round(tabFrame.midY - h/2), width: tabFrame.width, height: h)
+        if pointerInside { refreshMoveCursor() }
     }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hover { removeTrackingArea(hover) }
-        let next = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self)
-        addTrackingArea(next)
-        hover = next
+    override func mouseEntered(with event: NSEvent) {
+        mouseMoved(with: event)
     }
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseMoved(with event: NSEvent) {
+        if !pointerInside {
+            pointerInside = true
+            onHover?(true)
+        }
+        updateMoveCursor(at: convert(event.locationInWindow, from: nil))
+    }
+    override func mouseExited(with event: NSEvent) { endHover() }
+    func endHover() {
+        pointerInside = false
+        updateMoveCursor(at: nil)
+        onHover?(false)
+    }
+    func setMoving(_ value: Bool, direct: Bool) {
+        guard value != moving else { return }
+        handle.moving = value && direct
+        mouseDraggingPanel = value && !direct
+        refreshMoveCursor()
+    }
+    private func refreshMoveCursor() {
+        let point = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+        updateMoveCursor(at: pointerInside ? point : nil)
+    }
+    private func updateMoveCursor(at point: CGPoint?) {
+        let cursor: NSCursor?
+        if moving { cursor = mouseDraggingPanel ? .closedHand : nil }
+        else if let point, canMovePanel(at: point) { cursor = .openHand }
+        else { cursor = nil }
+        moveCursor = cursor
+        PanelCursor.update(for: self)
+    }
     func refreshAppearance() {
         material.update()
         controls.values.forEach { $0.needsDisplay = true }

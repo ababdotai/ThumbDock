@@ -229,6 +229,7 @@ import ThumbCore
         access.stop()
         permissions.window?.close()
         cancelAll()
+        PanelCursor.release()
     }
 
     @objc func cancelAll() {

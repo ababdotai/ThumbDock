@@ -102,6 +102,61 @@ final class ContactRecognizer: NSGestureRecognizer, NSGestureRecognizerDelegate 
     }
 }
 
+/// NSCursor.current can differ from the visible pointer in a non-key panel.
+/// Limit background cursor ownership to the current grip or ongoing drag.
+@MainActor enum PanelCursor {
+    private typealias Connection = @convention(c) () -> Int32
+    private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFBoolean) -> Int32
+
+    // These symbols are undocumented. Keep normal AppKit cursor handling
+    // available when either symbol or the property is unavailable.
+    private static let support: (Connection, SetProperty)? = {
+        let process = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let connection = dlsym(process, "CGSMainConnectionID"),
+              let setter = dlsym(process, "CGSSetConnectionProperty") else { return nil }
+        return (unsafeBitCast(connection, to: Connection.self), unsafeBitCast(setter, to: SetProperty.self))
+    }()
+
+    private static weak var owner: Surface?
+    private static var backgroundConnection: Int32?
+    private static let key = "SetsCursorInBackground" as CFString
+
+    static func update(for surface: Surface) {
+        guard let cursor = surface.moveCursor, let window = surface.window, window.isVisible,
+              window.frame.contains(NSEvent.mouseLocation) || (cursor == .closedHand && NSEvent.pressedMouseButtons & 1 != 0)
+        else {
+            if owner === surface { release() }
+            return
+        }
+        let entered = owner !== surface
+        owner = surface
+        if entered, backgroundConnection == nil, let (connection, setProperty) = support {
+            let id = connection()
+            if id != 0, setProperty(id, id, key, kCFBooleanTrue) == 0 { backgroundConnection = id }
+        }
+        cursor.set()
+        // WindowServer may recompute the pointer as the panel moves under it.
+        // Reapply once after that transition, only if this grip is still live.
+        if entered {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak surface] in
+                guard let surface, owner === surface, let window = surface.window, window.isVisible,
+                      window.frame.contains(NSEvent.mouseLocation) else { return }
+                surface.moveCursor?.set()
+            }
+        }
+    }
+
+    static func release() {
+        guard owner != nil || backgroundConnection != nil else { return }
+        owner = nil
+        NSCursor.arrow.set()
+        if let id = backgroundConnection, let (_, setProperty) = support {
+            _ = setProperty(id, id, key, kCFBooleanFalse)
+            backgroundConnection = nil
+        }
+    }
+}
+
 /// Only the visible controls receive input. The fan and pointer highlight are passive windows.
 final class Overlay: NSPanel {
     override var canBecomeMain: Bool { false }
@@ -121,6 +176,7 @@ final class Overlay: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = !passive
+        acceptsMouseMovedEvents = !passive
         allowsToolTipsWhenApplicationIsInactive = !passive
         ignoresMouseEvents = passive
         level = .statusBar

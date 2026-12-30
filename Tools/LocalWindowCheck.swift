@@ -45,6 +45,10 @@ private final class TestPage: NSTextView {
     var offset: CGFloat { scroll.contentView.bounds.minY }
     lazy var controller = App(testTransport: { [weak self] e in self?.route(e) })
     func applicationDidFinishLaunching(_ note: Notification) {
+        if CommandLine.arguments.contains("--cursor") {
+            Task { @MainActor in await self.checkCursor() }
+            return
+        }
         window.title = "ThumbDock · 本地窗口回归（不会发送系统输入）"
         scroll.frame = window.contentView!.bounds
         scroll.hasVerticalScroller = true
@@ -118,6 +122,53 @@ private final class TestPage: NSTextView {
         }
     }
     func pause(_ ms: UInt64) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
+    // Opt-in: put only this fixture's windows under a stationary pointer. Local
+    // NSCursor.current alone can pass while a different cursor is displayed.
+    private func checkCursor() async {
+        await pause(180)
+        let position = NSEvent.mouseLocation
+        let front = NSWorkspace.shared.frontmostApplication
+        for side in Side.allCases {
+            let dock = CornerDock(side: side, layout: PanelLayout(defaults: nil))
+            let surface = dock.surface
+            func place(_ point: CGPoint) {
+                dock.panel.setFrameOrigin(CGPoint(x: position.x - point.x, y: position.y - point.y))
+            }
+            func expect(_ cursor: NSCursor?, _ step: String) async {
+                await pause(180)
+                guard NSEvent.mouseLocation == position, NSEvent.pressedMouseButtons == 0 else {
+                    dock.hide()
+                    print("Pointer moved. Repeat --cursor with the pointer stationary.")
+                    exit(2)
+                }
+                let visible = NSCursor.currentSystem?.image.tiffRepresentation
+                let matches = cursor.map { visible == $0.image.tiffRepresentation }
+                    ?? (visible != NSCursor.openHand.image.tiffRepresentation && visible != NSCursor.closedHand.image.tiffRepresentation)
+                let focus = !NSApp.isActive && !dock.panel.isKeyWindow && front == NSWorkspace.shared.frontmostApplication
+                guard visible != nil, matches, focus else {
+                    dock.hide()
+                    print("FAIL", side, step, "visible pointer matches", matches, "focus", focus)
+                    exit(5)
+                }
+                print("PASS", side, step, "system cursor and focus")
+            }
+            dock.show(.collapse)
+            place(surface.launcherCenter)
+            await expect(.openHand, "capsule")
+            place(CGPoint(x: -20, y: 0))
+            await expect(nil, "exit")
+            dock.show(.pad)
+            place(surface.segments.frame.center)
+            await expect(.openHand, "title")
+            surface.setMoving(true, direct: false)
+            await expect(.closedHand, "drag")
+            surface.setMoving(false, direct: false)
+            await expect(.openHand, "release")
+            dock.hide()
+            await expect(nil, "hide")
+        }
+        exit(0)
+    }
     func check(_ ok: Bool, _ description: String) {
         let focus = window.firstResponder === page
         print(ok && focus ? "PASS" : "FAIL", description, "focus", focus)

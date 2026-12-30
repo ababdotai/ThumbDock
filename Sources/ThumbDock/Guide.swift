@@ -217,7 +217,7 @@ private struct SettingsPane: View {
                             Button(uiText("Reset Layout", "恢复布局")) { layout.reset() }.disabled(!layout.customized)
                                 .help(uiText("Restore panel positions, corners and buttons. Keep other settings.", "恢复两侧入口、面板位置和所有操作按钮，保留其他偏好设置。"))
                         }
-                        Text(uiText("Hold the hand to move it. Drag the down arrow to move the open panel.", "长按手指图标后拖动入口。展开后，拖动收起箭头移动面板。"))
+                        Text(uiText("Drag the hand or the panel’s title bar to move it. On the touchscreen, hold the hand before dragging.", "拖动手指图标或面板标题栏即可移动。使用触屏时，请先长按手指图标再拖动入口。"))
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     adjustment(uiText("Panel size", "操作区大小"), $scale, DockLimits.scaleRange, 0.05, "\(Int((DockLimits.scale(scale)*100).rounded()))%")

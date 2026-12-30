@@ -17,4 +17,4 @@ for file in Sources/ThumbDock/*.swift; do
 done
 swiftc -target "$target" -parse-as-library -I "$dir" "${sources[@]}" Tools/LocalWindowCheck.swift \
   "$dir/ThumbCore.o" -o "$dir/Check"
-if [[ "${1:-}" != "--build-only" ]]; then "$dir/Check"; fi
+if [[ "${1:-}" != "--build-only" ]]; then "$dir/Check" "$@"; fi

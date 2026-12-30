@@ -628,10 +628,41 @@ extension App {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: dock.panel.windowNumber,
                     context: nil, eventNumber: 31, clickCount: 1, pressure: 1) else { throw failure }
+            // Synthetic moves don't put the physical pointer into a tracking area.
+            if type == .mouseMoved {
+                surface.mouseMoved(with: event)
+                return
+            }
             dock.panel.sendEvent(event)
-            try await Task.sleep(nanoseconds: 25_000_000)
+            // Keep each local mouse stream together. A run-loop turn between
+            // drag and release can cancel it since no physical button is down.
+            if type == .leftMouseUp { try await Task.sleep(nanoseconds: 25_000_000) }
+        }
+        func hover(_ point: CGPoint, hand: Bool) async throws {
+            try await mouse(.mouseMoved, point)
+            guard surface.moveCursor == (hand ? NSCursor.openHand : nil) else {
+                throw CheckFailure(step: "\(side) \(dock.mode) hover at \(point), expected hand: \(hand)")
+            }
         }
         let handle = surface.launcherCenter
+        try await hover(handle, hand: true)
+        try await hover(surface.voiceHit.center, hand: false)
+        try await hover(handle, hand: true)
+        try await mouse(.leftMouseDown, handle)
+        try await mouse(.leftMouseDragged, CGPoint(x: handle.x + side.sign*22, y: handle.y+18))
+        guard surface.moveCursor == .closedHand, !dock.popup.isVisible else { throw failure }
+        try await mouse(.leftMouseUp, handle)
+        guard dock.panel.frame == initial.offsetBy(dx: side.sign*22, dy: 18),
+              dock.mode == .collapse, surface.moveCursor != .closedHand else { throw failure }
+        layout.reset(positionsOnly: true)
+        try await hover(handle, hand: true)
+        dock.hide()
+        guard surface.moveCursor == nil else { throw failure }
+        dock.show(.collapse)
+        try await mouse(.leftMouseDown, handle)
+        try await mouse(.leftMouseUp, CGPoint(x: handle.x+2, y: handle.y))
+        guard dock.mode == .pad else { throw CheckFailure(step: "\(side) click with slight drift opens the pad") }
+        dock.show(.collapse)
         send(.began, handle)
         try await Task.sleep(nanoseconds: 650_000_000)
         guard surface.moving && !dock.popup.isVisible else { throw failure }
@@ -643,11 +674,34 @@ extension App {
         send(.ended, handle)
         let before = dock.panel.frame
         let grip = try button(.collapse)
+        let tab = try button(.reader)
+        let margin = CGPoint(x: surface.bounds.midX, y: surface.bounds.maxY - 2)
+        try await hover(surface.pad.center, hand: false)
+        try await hover(grip, hand: true)
+        try await hover(surface.voiceHit.center, hand: false)
+        try await hover(margin, hand: true)
+        try await hover(tab, hand: true)
+        try await mouse(.leftMouseDown, tab)
+        try await mouse(.leftMouseDragged, CGPoint(x: tab.x + side.sign*26, y: tab.y+22))
+        guard surface.moveCursor == .closedHand, dock.panel.frame == before.offsetBy(dx: side.sign*26, dy: 22) else {
+            throw CheckFailure(step: "\(side) drag from an inactive tab")
+        }
+        try await mouse(.leftMouseUp, tab)
+        guard dock.mode == .pad, dock.panel.frame == before.offsetBy(dx: side.sign*26, dy: 22),
+              surface.moveCursor != .closedHand, log.events.isEmpty, NSApp.keyWindow === focus else { throw failure }
+        try await mouse(.leftMouseDown, margin)
+        try await mouse(.leftMouseDragged, CGPoint(x: margin.x - side.sign*26, y: margin.y-22))
+        try await mouse(.leftMouseUp, margin)
+        guard dock.mode == .pad, dock.panel.frame == before, surface.moveCursor != .closedHand,
+              log.events.isEmpty, NSApp.keyWindow === focus else { throw failure }
+        surface.endHover()
+        guard surface.moveCursor == nil else { throw failure }
+        print("PASS", side, "capsule and title hover, drag, cancel, exit, microphone and pad exclusions")
         let next = CGPoint(x: grip.x+side.sign*45, y: grip.y+33)
         send(.began, grip)
         send(.changed, next)
         send(.cancelled, grip)
-        guard dock.panel.frame == before else { throw failure }
+        guard !surface.moving, dock.panel.frame == before else { throw failure }
         try await mouse(.leftMouseDown, grip)
         try await mouse(.leftMouseDragged, next)
         try await mouse(.leftMouseUp, grip)
@@ -660,10 +714,19 @@ extension App {
         dock.show(.pad)
         guard dock.panel.frame == moved else { throw failure }
         guide.onCustomize()
-        guard surface.editingButtons, surface.voiceHit.isNull else { throw failure }
+        guard surface.editingButtons, surface.voiceHit.isNull, !surface.canMovePanel(at: grip) else { throw failure }
         let enter = try button(.enter), back = try button(.back)
+        send(.began, enter)
+        send(.changed, back)
+        send(.cancelled, back)
+        guard surface.button(for: .enter)?.frame.center == enter, try button(.back) == back else {
+            throw CheckFailure(step: "\(side) cancelled edit restores the original button layout")
+        }
         try await mouse(.leftMouseDown, enter)
         try await mouse(.leftMouseDragged, back)
+        guard surface.button(for: .enter)?.frame.center == back else {
+            throw CheckFailure(step: "\(side) native drag previews the new button position")
+        }
         try await mouse(.leftMouseUp, back)
         guard try button(.enter) == back, try button(.back) == enter else {
             throw CheckFailure(step: "\(side) native swap in layout editor")
@@ -735,6 +798,11 @@ extension App {
                 let rects = buttons.map(\.1) + [surface.voiceHit]
                 let failure = CheckFailure(step: "\(dock.side), \(percent)%, \(mode) size or hit test")
                 guard dock.panel.screen?.visibleFrame.contains(dock.panel.frame) == true else { throw failure }
+                guard !surface.canMovePanel(at: surface.voiceHit.center),
+                      mode != .collapse || surface.canMovePanel(at: surface.launcherCenter),
+                      buttons.allSatisfy({ tool, r in
+                          surface.canMovePanel(at: r.center) == (tool == .collapse || Surface.tabs.contains(tool))
+                      }) else { throw failure }
                 for (i, r) in rects.enumerated() {
                     guard r.width >= 44 && r.height >= 44 && surface.bounds.contains(r),
                           !rects.dropFirst(i+1).contains(where: { $0.intersects(r) }) else { throw failure }

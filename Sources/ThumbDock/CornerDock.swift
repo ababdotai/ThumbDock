@@ -33,7 +33,7 @@ enum VoiceContact { case begin, finish, cancel }
     private var downTime: TimeInterval = 0
     private var zone: Zone = .none
     private enum Zone {
-        case none, launcher, microphone, button(Tool), surface, moving, editing(Tool, ButtonGroup)
+        case none, launcher, microphone, button(Tool), grip(Tool?), surface, moving, editing(Tool, ButtonGroup)
     }
     init(side: Side, layout: PanelLayout) {
         let surface = Surface(side: side, arrangement: layout)
@@ -121,6 +121,7 @@ enum VoiceContact { case begin, finish, cancel }
     }
     func hide() {
         cancel()
+        surface.endHover()
         fade?.invalidate()
         surface.editingButtons = false
         panel.orderOut(nil)
@@ -128,7 +129,7 @@ enum VoiceContact { case begin, finish, cancel }
     func cancel() {
         if case .moving = zone { panel.setFrameOrigin(startFrame.origin) }
         if case .editing = zone { surface.configure() }
-        surface.moving = false
+        surface.setMoving(false, direct: direct)
         holdForMove?.invalidate()
         if case .microphone = zone { _ = onVoice(.cancel) }
         surface.voicePressed = false
@@ -171,7 +172,7 @@ enum VoiceContact { case begin, finish, cancel }
         reveal?.invalidate()
         popup.orderOut(nil)
         surface.pressed = nil
-        surface.moving = true
+        surface.setMoving(true, direct: direct)
         zone = .moving
     }
 
@@ -183,7 +184,7 @@ enum VoiceContact { case begin, finish, cancel }
         let frame = PanelLayout.constrain(next, to: moveArea)
         panel.setFrameOrigin(frame.origin)
         if end {
-            surface.moving = false
+            surface.setMoving(false, direct: direct)
             surface.touches = []
             if frame != startFrame {
                 surface.arrangement.move(frame, in: moveArea, side: side, compact: mode == .collapse)
@@ -215,6 +216,12 @@ enum VoiceContact { case begin, finish, cancel }
                 guard points.count == 1, onVoice(.begin) else { cancel(); return }
                 zone = .microphone
                 surface.voicePressed = true
+            } else if surface.canMovePanel(at: p), mode != .collapse || !direct {
+                // A mouse can grab the capsule immediately. Touch keeps the
+                // shortcut fan and long-press gesture on the same surface.
+                _ = engine.cancel()
+                let tap: Tool? = mode == .collapse ? .pad : surface.buttons.first { $0.1.contains(p) }?.0
+                zone = .grip(tap)
             } else if mode == .collapse {
                 zone = .launcher
                 let origin = panel.frame.origin
@@ -270,7 +277,7 @@ enum VoiceContact { case begin, finish, cancel }
             } else { cancel(); return }
         }
         travel = max(travel, hypot(p.x - anchor.x, p.y - anchor.y))
-        if case .button(.collapse) = zone, !surface.training, !surface.editingButtons, travel >= 6 { beginMove() }
+        if case .grip = zone, travel >= 6 { beginMove() }
         if end || travel >= 8 {
             holdForMove?.invalidate()
             holdForMove = nil
@@ -282,6 +289,11 @@ enum VoiceContact { case begin, finish, cancel }
         case .moving:
             guard points.count <= 1 else { cancel(); return }
             move(to: p, end: end)
+        case .grip(let tap):
+            guard points.count <= 1 else { cancel(); return }
+            if mode == .collapse { surface.touches = points }
+            else { surface.pressed = end ? nil : tap }
+            if end, let tap, tap != mode { onCommand(tap, self.direct) }
         case .editing(let tool, let group):
             guard points.count <= 1 else { cancel(); return }
             if end {

@@ -46,6 +46,6 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, c
 
 **Voice** defaults to holding **Fn** for WeChat Input. Match the shortcut and trigger to your dictation tool in **Settings → Voice**. ThumbDock sends keystrokes. Your dictation tool handles audio and transcription.
 
-ThumbDock follows your Mac’s language by default. In **Settings → General**, choose English or 简体中文, switch sides, resize the panel or adjust transparency. Hold the hand to move it, or drag the down arrow on an open panel. Choose **Customize Buttons…** to reorder or hide controls.
+ThumbDock follows your Mac’s language by default. In **Settings → General**, choose English or 简体中文, switch sides, resize the panel or adjust transparency. Move the pointer over the launcher or the panel’s title bar. When the pointer becomes a hand, drag to reposition it. On the touchscreen, hold the hand before dragging. Choose **Customize Buttons…** to reorder or hide controls.
 
 [Full guide](docs/guide.md) · [Build and test](docs/development.md) (both in Chinese)
