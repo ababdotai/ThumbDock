@@ -1,8 +1,11 @@
 <h1 align="center">
   <img src="docs/media/icon.png" width="60" height="60" align="absmiddle" alt="">
-  ThumbDock&nbsp;
-  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip"><img src="docs/media/download.svg" width="172" height="46" align="absmiddle" alt="下载最新版 ThumbDock.zip"></a>
+  ThumbDock
 </h1>
+
+<p align="center">
+  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip" title="下载最新版 ThumbDock.zip"><img src="docs/media/download.svg" width="172" height="46" alt="Use it Now！"></a>
+</p>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong><br><br>
