@@ -4,11 +4,11 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip" title="Download the latest ThumbDock.zip"><img src="docs/media/download.svg" width="172" height="46" alt="Use it Now！"></a>
+  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip" title="Download the latest ThumbDock.zip"><img src="docs/media/use-it-now-en.svg" width="172" height="46" alt="Use it Now!"></a>
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a><br><br>
+  <strong>English</strong> · <a href="README.zh-CN.md">Simplified Chinese</a><br><br>
   <strong>A trackpad within reach of your thumb.</strong> Scroll, drag and dictate from either bottom corner.<br>
   Touchscreen Mac · Apple silicon · macOS 27 or later
 </p>
@@ -49,6 +49,6 @@ This build is ad hoc signed and has no Apple notarization. If macOS blocks it, c
 
 **Voice** defaults to holding **Fn** for WeChat Input. Match the shortcut and trigger to your dictation tool in **Settings → Voice**. ThumbDock sends keystrokes. Your dictation tool handles audio and transcription.
 
-ThumbDock follows your Mac’s language by default. In **Settings → General**, choose English or 简体中文, switch sides, resize the panel or adjust transparency. Move the pointer over the launcher or the panel’s title bar. When the pointer becomes a hand, drag to reposition it. On the touchscreen, hold the hand before dragging. Choose **Customize Buttons…** to reorder or hide controls.
+ThumbDock follows your Mac’s language by default. In **Settings → General**, choose English or Simplified Chinese, switch sides, resize the panel or adjust transparency. Move the pointer over the launcher or the panel’s title bar. When the pointer becomes a hand, drag to reposition it. On the touchscreen, hold the hand before dragging. Choose **Customize Buttons…** to reorder or hide controls.
 
 [Full guide](docs/guide.md) · [Build and test](docs/development.md) (both in Chinese)

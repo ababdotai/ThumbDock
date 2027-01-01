@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip" title="下载最新版 ThumbDock.zip"><img src="docs/media/download.svg" width="172" height="46" alt="Use it Now！"></a>
+  <a href="https://github.com/ababdotai/ThumbDock/releases/latest/download/ThumbDock.zip" title="下载最新版 ThumbDock.zip"><img src="docs/media/use-it-now-zh-CN.svg" width="172" height="46" alt="立即使用！"></a>
 </p>
 
 <p align="center">
